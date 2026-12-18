@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HCE registration for TieTie Link v1.
+  AID F0544945544945 = 0xF0 followed by ASCII "TIETIE" (7 bytes).
+  Keep this value in sync with io.github.youzixstar.tietie.protocol.Protocol.AID.
+-->
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/app_name"
+    android:requireDeviceUnlock="true">
+    <aid-group
+        android:category="other"
+        android:description="@string/app_name">
+        <aid-filter android:name="F0544945544945" />
+    </aid-group>
+</host-apdu-service>

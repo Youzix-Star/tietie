@@ -1,0 +1,128 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege by default. Only the tag-triggered release job may write.
+permissions:
+  contents: read
+
+# One run per ref: a newer push cancels an older in-progress run on the same ref.
+# Tags get their own group, so tag releases are never cancelled by branch pushes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Unit tests + debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android platform 35 and build-tools 35.0.0
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # setup-android installs the command-line tools, accepts the SDK licenses,
+          # exports ANDROID_HOME/ANDROID_SDK_ROOT and adds sdkmanager to PATH.
+          # Keep a filesystem fallback in case the PATH export changes upstream.
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          SDKROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"
+          if [ -z "$SDKMANAGER" ]; then
+            for candidate in "$SDKROOT/cmdline-tools/latest/bin/sdkmanager" "$SDKROOT"/cmdline-tools/*/bin/sdkmanager; do
+              if [ -x "$candidate" ]; then
+                SDKMANAGER="$candidate"
+                break
+              fi
+            done
+          fi
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found (ANDROID_HOME=${ANDROID_HOME:-unset}, ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset})"
+            exit 1
+          fi
+          echo "Using sdkmanager: $SDKMANAGER"
+
+          # Accept any pending license. sdkmanager closes stdin early, so `yes`
+          # exits with SIGPIPE (141); that is expected and must not fail the step.
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+
+          # Installing is idempotent: already-installed packages are skipped.
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+
+          # Fail early if the exact packages the build requests are missing.
+          test -d "$SDKROOT/platforms/android-35"
+          test -d "$SDKROOT/build-tools/35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Run JVM unit tests and build debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: tietie-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    # Only version tags can publish; pull requests never reach this job.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download debug APK
+        uses: actions/download-artifact@v8
+        with:
+          name: tietie-debug
+          path: dist
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          test -f dist/app-debug.apk
+          APK="tietie-${TAG}.apk"
+          cp dist/app-debug.apk "$APK"
+          sha256sum "$APK" > "${APK}.sha256"
+          echo "Release asset: $APK ($(stat -c%s "$APK") bytes)"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # Re-running the workflow for an existing tag replaces the assets and
+            # keeps the existing release notes.
+            gh release upload "$TAG" "$APK" "${APK}.sha256" --clobber
+          else
+            gh release create "$TAG" "$APK" "${APK}.sha256" \
+              --title "贴贴 ${TAG}" \
+              --generate-notes \
+              --verify-tag
+          fi

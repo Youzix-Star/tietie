@@ -1,0 +1,31 @@
+# Gradle
+.gradle/
+build/
+app/build/
+
+# Local SDK / machine configuration
+local.properties
+
+# IDE and tooling
+.idea/
+*.iml
+*.ipr
+*.iws
+captures/
+.externalNativeBuild/
+.cxx/
+.kotlin/
+
+# Build outputs (APKs are published as CI artifacts / GitHub Releases, not committed)
+*.apk
+*.aab
+*.ap_
+*.dex
+*.hprof
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# NOTE: keystore/ is intentionally tracked. It holds the public debug signing key
+# that gives every CI-built debug APK the same certificate (see README).
