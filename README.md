@@ -79,7 +79,7 @@ Android 从 9 开始弃用 Android Beam，从 10 开始彻底移除。系统不�
 - 兼容 v0.1 旧版纯文本对端：旧版发来的原始 UTF-8 文本会按文字消息接收。
 - 界面为 Miuix OS4 glass 风格：玻璃顶栏、分段标签、玻璃卡片、玻璃对话框与圆形玻璃主按钮，
   跟随系统深浅色；在支持 RenderEffect 的设备上启用模糊 / 折射效果。
-- 关于页从「一中帮」完整移植：Hero 滚动逐级淡出、蜂窝贡献者墙（拖拽 / 缩放 / 点击详情）、
+- 关于页从「一中帮」完整移植：OS3 动态效果背景、Hero 滚动逐级淡出、蜂窝贡献者墙（拖拽 / 缩放 / 点击详情）、
   开源许可列表；点击音符盒有音符粒子彩蛋，连点三下触发角色跳舞配乐。
 - 不需要网络、蓝牙或服务器；安装包不申请 `INTERNET` 权限（「检查更新」只是在浏览器打开
   GitHub Releases 页面）。
@@ -219,4 +219,4 @@ v0.1 铺了物理链路，v0.2 加了文件传输与 Miuix OS4 前端。接下�
 
 [MIT](LICENSE) © 2026 Youzix-Star
 
-关于页的贡献者墙改编自 [eltavine/Duck-Detector-Refactoring](https://github.com/eltavine/Duck-Detector-Refactoring)（Apache-2.0）；音符盒彩蛋的果冻曲线移植自 [jiaotan798/friendswine](https://github.com/jiaotan798/friendswine)（已获作者授权用于本彩蛋）。
+关于页的贡献者墙改编自 [eltavine/Duck-Detector-Refactoring](https://github.com/eltavine/Duck-Detector-Refactoring)（Apache-2.0），动态效果背景移植自 [compose-miuix-ui](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）；音符盒彩蛋的果冻曲线移植自 [jiaotan798/friendswine](https://github.com/jiaotan798/friendswine)（已获作者授权用于本彩蛋）。

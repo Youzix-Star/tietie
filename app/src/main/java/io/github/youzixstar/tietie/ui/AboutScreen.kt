@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.youzixstar.tietie.BuildConfig
+import io.github.youzixstar.tietie.ui.effect.BgEffectBackground
 import io.github.youzixstar.tietie.ui.egg.EggController
 import io.github.youzixstar.tietie.ui.egg.EggOverlay
 import io.github.youzixstar.tietie.ui.egg.NoteBlockMark
@@ -63,8 +64,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /**
- * 关于页：从「一中帮」移植的完整关于页（Hero 滚动淡出、贡献者墙、开源许可入口
- * 与音符盒彩蛋）。页面背景保持贴贴统一的纯白 / 近黑，不再使用彩色动态背景。
+ * 关于页：从「一中帮」完整移植的关于页（Hero 滚动淡出、OS3 动态效果背景、
+ * 蜂窝贡献者墙、开源许可入口与音符盒彩蛋）。
  */
 @Composable
 internal fun AboutScreen(
@@ -98,18 +99,22 @@ internal fun AboutScreen(
         label = "aboutBarAlpha",
     )
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 页面内容记录进 aboutBackdrop，供顶栏玻璃采样；对话框在根 Scaffold 弹出，不会自采样。
-        Box(
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(if (isDark) Color(0xFF0D0D0F) else Color.White),
+    ) {
+        // 动态效果背景和页面内容一起记录进 aboutBackdrop，供顶栏玻璃采样；
+        // 对话框在根 Scaffold 弹出，不会自采样。
+        BgEffectBackground(
+            dynamicBackground = true,
+            isDark = isDark,
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(aboutBackdrop),
+            effectBackground = true,
+            isOs3Effect = true,
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(if (isDark) Color(0xFF0D0D0F) else Color.White),
-            )
             LazyColumn(
                 state = listState,
                 modifier = Modifier
