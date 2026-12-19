@@ -26,4 +26,6 @@ data class TieTieUiState(
     val incomingFile: IncomingFile? = null,
     val nfcIssue: NfcIssue? = null,
     val showNfcHelp: Boolean = false,
+    val chunkKb: Int = Store.DEFAULT_CHUNK_KB,
+    val autoUpdate: Boolean = true,
 )

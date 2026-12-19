@@ -152,6 +152,14 @@ class MainActivity : ComponentActivity() {
                 onDismissNfcHelp = {
                     postUi { uiState = uiState.copy(showNfcHelp = false) }
                 },
+                onChunkKbChange = { kb ->
+                    store.setChunkKb(kb)
+                    refreshFromStore()
+                },
+                onAutoUpdateChange = { enabled ->
+                    store.setAutoUpdateEnabled(enabled)
+                    refreshFromStore()
+                },
             )
             }
         }
@@ -403,6 +411,8 @@ class MainActivity : ComponentActivity() {
                 nfcEnabled = nfcAdapter?.isEnabled == true,
                 scanning = readerActive,
                 exchanging = exchanging,
+                chunkKb = store.getChunkKb(),
+                autoUpdate = store.isAutoUpdateEnabled(),
             )
         }
     }

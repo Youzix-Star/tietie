@@ -37,6 +37,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,11 +62,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -82,12 +86,18 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
 import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
+import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
+import top.yukonga.miuix.kmp.glass.glassPopupAnchor
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.File
-import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassStyle
@@ -153,6 +163,8 @@ fun TieTieApp(
     onOpenNfcSettings: () -> Unit,
     onShowNfcHelp: () -> Unit,
     onDismissNfcHelp: () -> Unit,
+    onChunkKbChange: (Int) -> Unit,
+    onAutoUpdateChange: (Boolean) -> Unit,
 ) {
     TieTieTheme {
         val isDark = isSystemInDarkTheme()
@@ -162,8 +174,10 @@ fun TieTieApp(
         val backStack = rememberNavBackStack<TieTieRoute>(TieTieRoute.Main)
         val activity = LocalContext.current as? Activity
         var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
-        LaunchedEffect(Unit) {
-            updateInfo = UpdateChecker.check()
+        LaunchedEffect(state.autoUpdate) {
+            if (state.autoUpdate) {
+                updateInfo = UpdateChecker.check()
+            }
         }
         val cornerRadius = rememberNavSystemCornerRadius()
         val navEffects = remember(colors.surface, cornerRadius) {
@@ -216,6 +230,8 @@ fun TieTieApp(
                         onShowNfcHelp = onShowNfcHelp,
                         onDismissNfcHelp = onDismissNfcHelp,
                         onOpenAbout = { backStack.add(TieTieRoute.About) },
+                        onChunkKbChange = onChunkKbChange,
+                        onAutoUpdateChange = onAutoUpdateChange,
                     )
                 }
                 entry<TieTieRoute.About> {
@@ -278,6 +294,8 @@ private fun TieTieMainScreen(
     onShowNfcHelp: () -> Unit,
     onDismissNfcHelp: () -> Unit,
     onOpenAbout: () -> Unit,
+    onChunkKbChange: (Int) -> Unit,
+    onAutoUpdateChange: (Boolean) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val contentBackdrop = rememberLayerBackdrop()
@@ -293,6 +311,9 @@ private fun TieTieMainScreen(
     val haptic = LocalHapticFeedback.current
 
     var showClearDialog by remember { mutableStateOf(false) }
+    var showSettingsMenu by remember { mutableStateOf(false) }
+    var showCustomChunkDialog by remember { mutableStateOf(false) }
+    val menuAnchor = rememberGlassPopupAnchor()
     var outboxText by rememberSaveable { mutableStateOf(initialOutboxText) }
     val outboxBytes = remember(outboxText) { Utf8.byteLength(outboxText) }
 
@@ -311,6 +332,7 @@ private fun TieTieMainScreen(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = Color.Transparent,
@@ -325,14 +347,23 @@ private fun TieTieMainScreen(
                 scrollBehavior = scrollBehavior,
                 style = glassStyle,
                 actions = {
-                    GlassIconButton(onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onOpenAbout()
-                    }) {
+                    GlassIconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showSettingsMenu = !showSettingsMenu
+                        },
+                        modifier = Modifier.glassPopupAnchor(
+                            anchor = menuAnchor,
+                            cornerRadius = GlassTopAppBarDefaults.ButtonSize / 2,
+                            floating = true,
+                        ),
+                    ) {
                         Icon(
-                            imageVector = MiuixIcons.Symbol.Info.toImageVector(),
-                            contentDescription = "关于贴贴",
-                            modifier = Modifier.size(24.dp),
+                            imageVector = MiuixIcons.Symbol.More.toImageVector(),
+                            contentDescription = "更多",
+                            modifier = Modifier
+                                .size(24.dp)
+                                .glassPopupAnchorContent(menuAnchor),
                             tint = colors.onSurface,
                         )
                     }
@@ -421,6 +452,134 @@ private fun TieTieMainScreen(
                     onOpenNfcSettings = onOpenNfcSettings,
                     onShowNfcHelp = onShowNfcHelp,
                 )
+            }
+        }
+    }
+
+        val chunkPresets = listOf(4, 8, 16, 32)
+        val isPreset = state.chunkKb in chunkPresets
+        GlassIconDropdownMenu(
+            show = showSettingsMenu,
+            onDismissRequest = { showSettingsMenu = false },
+            anchor = menuAnchor,
+            anchorContent = {
+                Icon(
+                    imageVector = MiuixIcons.Symbol.More.toImageVector(),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = colors.onSurface,
+                )
+            },
+            entries = listOf(
+                DropdownEntry(
+                    items = listOf(
+                        DropdownItem(
+                            text = "单次传输大小",
+                            summary = "${state.chunkKb} KB / 次",
+                            children = chunkPresets.map { kb ->
+                                DropdownItem(
+                                    text = "$kb KB",
+                                    selected = state.chunkKb == kb,
+                                    onClick = { onChunkKbChange(kb) },
+                                )
+                            } + listOf(
+                                DropdownItem(
+                                    text = "自定义…",
+                                    selected = !isPreset,
+                                    onClick = { showCustomChunkDialog = true },
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+                DropdownEntry(
+                    items = listOf(
+                        DropdownItem(
+                            text = "自动检查更新",
+                            selected = state.autoUpdate,
+                            onClick = { onAutoUpdateChange(!state.autoUpdate) },
+                        ),
+                    ),
+                ),
+                DropdownEntry(
+                    items = listOf(
+                        DropdownItem(
+                            text = "关于",
+                            summary = "v${BuildConfig.VERSION_NAME}",
+                            onClick = {
+                                showSettingsMenu = false
+                                onOpenAbout()
+                            },
+                        ),
+                    ),
+                ),
+            ),
+            backdrop = pageBackdrop,
+        )
+
+        if (showCustomChunkDialog) {
+            CustomChunkDialog(
+                currentKb = state.chunkKb,
+                backdrop = pageBackdrop,
+                onDismiss = { showCustomChunkDialog = false },
+                onConfirm = { kb ->
+                    showCustomChunkDialog = false
+                    onChunkKbChange(kb)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomChunkDialog(
+    currentKb: Int,
+    backdrop: Backdrop,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    var input by remember(currentKb) { mutableStateOf(currentKb.toString()) }
+    val parsed = input.toIntOrNull()
+    val valid = parsed != null && parsed in Store.MIN_CHUNK_KB..Store.MAX_CHUNK_KB
+    GlassDialog(
+        show = true,
+        onDismissRequest = onDismiss,
+        backdrop = backdrop,
+        title = "自定义单次传输大小",
+        summary = "范围 ${Store.MIN_CHUNK_KB}–${Store.MAX_CHUNK_KB} KB，每次贴贴发送一个分片",
+        onDismissFinished = onDismiss,
+    ) {
+        MiuixTextField(
+            value = input,
+            onValueChange = { raw ->
+                val digits = raw.filter { it.isDigit() }.take(2)
+                input = digits
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = "KB",
+            useLabelAsPlaceholder = true,
+            textStyle = MiuixTheme.textStyles.body1,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GlassDialogButton(
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(text = "取消", style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
+                onClick = { if (valid) onConfirm(parsed!!) },
+                modifier = Modifier.weight(1f),
+                enabled = valid,
+                role = GlassDialogButtonRole.Primary,
+            ) {
+                Text(text = "确定", style = MiuixTheme.textStyles.button)
             }
         }
     }

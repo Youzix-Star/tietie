@@ -92,9 +92,16 @@ class Store private constructor(context: Context) {
         /** Largest file accepted for sending or receiving. */
         const val MAX_FILE_SIZE = 512L * 1024 * 1024
 
+        /** File chunk size sent per tap, configurable in the top-right menu. */
+        const val MIN_CHUNK_KB = 1
+        const val MAX_CHUNK_KB = TransferEnvelope.MAX_FILE_CHUNK / 1024
+        const val DEFAULT_CHUNK_KB = MAX_CHUNK_KB
+
         private const val KEY_OUTBOX = "outbox"
         private const val KEY_MODE = "outbox_mode"
         private const val KEY_OUTGOING = "outgoing_file"
+        private const val KEY_CHUNK_KB = "chunk_kb"
+        private const val KEY_AUTO_UPDATE = "auto_update"
         private const val KEY_HISTORY_DEFAULT = "[]"
         private const val TAG = "STORE"
 
@@ -134,6 +141,32 @@ class Store private constructor(context: Context) {
         val value = text ?: ""
         if (getOutbox() == value) return
         prefs.edit().putString(KEY_OUTBOX, value).apply()
+    }
+
+    // ------------------------------------------------------------------ settings
+
+    /** How many KB of a file are written into one tap's envelope. */
+    @Synchronized
+    fun getChunkKb(): Int = prefs.getInt(KEY_CHUNK_KB, DEFAULT_CHUNK_KB)
+        .coerceIn(MIN_CHUNK_KB, MAX_CHUNK_KB)
+
+    @Synchronized
+    fun setChunkKb(kb: Int) {
+        val value = kb.coerceIn(MIN_CHUNK_KB, MAX_CHUNK_KB)
+        if (getChunkKb() == value) return
+        Logs.i(TAG, "chunk size ${getChunkKb()} KB -> $value KB")
+        prefs.edit().putInt(KEY_CHUNK_KB, value).apply()
+    }
+
+    /** Whether the app checks GitHub Releases automatically on launch. */
+    @Synchronized
+    fun isAutoUpdateEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_UPDATE, true)
+
+    @Synchronized
+    fun setAutoUpdateEnabled(enabled: Boolean) {
+        if (isAutoUpdateEnabled() == enabled) return
+        Logs.i(TAG, "auto update -> $enabled")
+        prefs.edit().putBoolean(KEY_AUTO_UPDATE, enabled).apply()
     }
 
     @Synchronized
@@ -333,8 +366,10 @@ class Store private constructor(context: Context) {
                         "(${file.sentOffset}/${file.totalSize})",
                 )
             } else {
+                val chunkLimit = (getChunkKb() * 1024L)
+                    .coerceIn(MIN_CHUNK_KB * 1024L, MAX_CHUNK_KB * 1024L)
                 val want = minOf(
-                    TransferEnvelope.MAX_FILE_CHUNK.toLong(),
+                    chunkLimit,
                     file.totalSize - file.sentOffset,
                 ).toInt()
                 Logs.i(
