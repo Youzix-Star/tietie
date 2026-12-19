@@ -31,7 +31,7 @@ class FileAssemblerTest {
         data: ByteArray,
         total: Long,
         offset: Int,
-        size: Int = TransferEnvelope.MAX_FILE_CHUNK,
+        size: Int = 32 * 1024, // 用固定分片测试多片续传，与可调的单次上限无关
     ): TransferEnvelope.Payload.FileChunk {
         val end = minOf(offset + size, data.size)
         return TransferEnvelope.Payload.FileChunk(
