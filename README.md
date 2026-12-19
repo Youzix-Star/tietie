@@ -14,7 +14,9 @@ built on Host Card Emulation (HCE) and NFC reader mode: no network, no
 Bluetooth, no server. The UI is built with Kotlin, Jetpack Compose and Miuix
 (OS4 glass style).
 
-## 当前版本：v0.4.7
+## 当前版本：v0.4.8
+
+v0.4.8 修复启动画面图标异常：自适应图标前景图里残留了原图的不透明白底矩形，桌面因自适应背景同为白色看不出来，但启动第一屏（深色背景）会露出白色方块。现已将前景白底抠成透明，启动画面只显示角色本身，桌面图标保持不变。
 
 v0.4.7 更换应用图标为蓝发猫耳角色（白底自适应图标），并补齐与「一中帮」一致的更新检测：启动时自动查询 GitHub 最新 Release，有新版本时弹窗展示更新说明，可直接打开 GitHub Release 页面；「关于 → 检查更新」也可以手动检查，并提示已是最新或检查失败。为查询 Release 元数据新增 `INTERNET` 权限，除此之外应用仍不联网。
 
@@ -212,12 +214,12 @@ JVM 单测用假传输把 `Initiator` 与 `CardSession` 回环起来，覆盖协
 
 ### 发版（打 tag → Release）
 
-1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.4.6` → `0.4.7`，同时把 `versionCode` 加一），提交到 `main`。
+1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.4.7` → `0.4.8`，同时把 `versionCode` 加一），提交到 `main`。
 2. 打 tag 并推送：
 
    ```bash
-   git tag -a v0.4.7 -m "贴贴 v0.4.7"
-   git push origin v0.4.7
+   git tag -a v0.4.8 -m "贴贴 v0.4.8"
+   git push origin v0.4.8
    ```
 
 3. 推送 `v*` tag 会触发 `Build` 工作流：`build` 通过后，`release` job 下载 `tietie-release` artifact，把它重命名为 `tietie-<tag>.apk`，生成 `tietie-<tag>.apk.sha256`，再用 `gh release create` 生成带自动发行说明的 Release。
