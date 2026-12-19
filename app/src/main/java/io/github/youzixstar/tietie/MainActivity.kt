@@ -27,8 +27,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import io.github.youzixstar.tietie.protocol.Apdus
@@ -38,6 +40,8 @@ import io.github.youzixstar.tietie.protocol.Initiator
 import io.github.youzixstar.tietie.protocol.Protocol
 import io.github.youzixstar.tietie.protocol.ProtocolException
 import io.github.youzixstar.tietie.ui.TieTieApp
+import io.github.youzixstar.tietie.ui.TieTieTheme
+import io.github.youzixstar.tietie.ui.welcome.WelcomeScreen
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -108,8 +112,22 @@ class MainActivity : ComponentActivity() {
         )
         refreshFromStore()
 
+        val welcomePrefs = getSharedPreferences("tietie_welcome", Context.MODE_PRIVATE)
         setContent {
-            TieTieApp(
+            var welcomeDone by remember { mutableStateOf(welcomePrefs.getBoolean("seen", false)) }
+            if (!welcomeDone) {
+                TieTieTheme {
+                    WelcomeScreen(
+                        dark = isSystemInDarkTheme(),
+                        onEnter = {
+                            Logs.i(TAG, "welcome screen entered")
+                            welcomePrefs.edit().putBoolean("seen", true).apply()
+                            welcomeDone = true
+                        },
+                    )
+                }
+            } else {
+                TieTieApp(
                 state = uiState,
                 initialOutboxText = initialOutboxText,
                 onOutboxTextChange = { text -> store.setOutbox(text) },
@@ -135,6 +153,7 @@ class MainActivity : ComponentActivity() {
                     postUi { uiState = uiState.copy(showNfcHelp = false) }
                 },
             )
+            }
         }
     }
 
