@@ -1,5 +1,0 @@
-// Top-level build file. Plugin versions live here so the build is reproducible.
-// Toolchain: AGP 8.9.3 + Gradle 8.11.1 + JDK 17 (see gradle/wrapper/gradle-wrapper.properties).
-plugins {
-    id 'com.android.application' version '8.9.3' apply false
-}

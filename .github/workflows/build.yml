@@ -19,27 +19,28 @@ concurrency:
 
 jobs:
   build:
-    name: Unit tests + debug APK
+    name: Unit tests + release APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v6
+      # AGP 9.5 / Kotlin 2.5 toolchain; project source/target compatibility is Java 21.
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v4.0.4
 
-      - name: Install Android platform 35 and build-tools 35.0.0
+      - name: Install Android platform 37.2 and build-tools 37.0.0
         shell: bash
         run: |
           set -euo pipefail
@@ -67,21 +68,38 @@ jobs:
           # exits with SIGPIPE (141); that is expected and must not fail the step.
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
 
-          # Installing is idempotent: already-installed packages are skipped.
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          # Miuix 0.9.5-rc06 requires compileSdk 37 with minorApiLevel 2; the project
+          # pins build-tools 37.0.0 in app/build.gradle.kts. Installing is idempotent.
+          "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0"
 
           # Fail early if the exact packages the build requests are missing.
-          test -d "$SDKROOT/platforms/android-35"
-          test -d "$SDKROOT/build-tools/35.0.0"
+          test -d "$SDKROOT/platforms/android-37.2"
+          test -d "$SDKROOT/build-tools/37.0.0"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@v6.5.0
 
-      - name: Run JVM unit tests and build debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
+      - name: Run JVM unit tests and build release + debug APKs
+        run: ./gradlew testDebugUnitTest assembleRelease assembleDebug --no-daemon --stacktrace
+
+      - name: Verify APK outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f app/build/outputs/apk/release/app-release.apk
+          test -f app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload release APK
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: tietie-release
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload debug APK
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: tietie-debug
           path: app/build/outputs/apk/debug/app-debug.apk
@@ -99,10 +117,10 @@ jobs:
       contents: write
       actions: read
     steps:
-      - name: Download debug APK
-        uses: actions/download-artifact@v8
+      - name: Download release APK
+        uses: actions/download-artifact@v8.0.2
         with:
-          name: tietie-debug
+          name: tietie-release
           path: dist
 
       - name: Create or update GitHub Release
@@ -111,9 +129,9 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          test -f dist/app-debug.apk
+          test -f dist/app-release.apk
           APK="tietie-${TAG}.apk"
-          cp dist/app-debug.apk "$APK"
+          cp dist/app-release.apk "$APK"
           sha256sum "$APK" > "${APK}.sha256"
           echo "Release asset: $APK ($(stat -c%s "$APK") bytes)"
           if gh release view "$TAG" > /dev/null 2>&1; then

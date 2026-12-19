@@ -1,7 +1,12 @@
 # 贴贴数据链路协议 · TieTie Link v1
 
-> 当前版本只做数据传输：两台 Android 手机通过 NFC 贴一下，双向交换各自的一段数据。
+> 两台 Android 手机通过 NFC 贴一下，双向交换各自的数据。
 > 不联网、不用蓝牙、不用服务器。物理接触就是唯一信道。
+
+本文档分两层：
+
+1. **链路层（TieTie Link v1）**：单次贴贴里每个方向交换一个不超过 65535 字节的 opaque payload。
+2. **应用层（TTE1 信封）**：每个 payload 里装一个信封，承载文字、文件分片或空负载，并携带文件传输确认（ACK）。
 
 ## 1. 背景与边界
 
@@ -12,7 +17,12 @@
   - 手机 A（**Card**，被动方）：`HostApduService` 做 HCE，模拟一张 ISO-DEP 卡。
   - 读卡方通过 `IsoDep.transceive()` 发 APDU，卡片方在 `processCommandApdu()`
     里应答。一次贴贴内完成一个来回，所以双方数据可以在**同一次贴贴**里交换。
-- 传输内容为任意字节；当前 App 层只传 UTF-8 文本，上限 16 KiB。
+- 链路层传输内容为任意字节；应用层（v0.2.0）用 TTE1 信封承载：
+  - 文字消息（UTF-8，App 限制 ≤ 16 KiB）；
+  - 文件分片（每片 ≤ 32 KiB，单文件 App 限制 ≤ 512 MiB，多贴续传）；
+  - 空负载 + 文件进度确认（ACK）。
+- 指纹兼容：对端发来的 payload 不以 `TTE1` 魔数开头时，按 v0.1 旧版纯文本对端处理
+  （整段 payload 作为 UTF-8 文字接收）。以 `TTE1` 开头但解码失败的 payload 会被丢弃，不落库。
 - 明文、无鉴权、无加密，仅适合近距离、可信场景。别传密码或密钥。
 
 ## 2. 链路参数
@@ -57,7 +67,8 @@ Initiator（读卡方）                           Card（被贴方，HCE）
       │◀───────────────────────────────────── 9000 ──│  卡片记「已送达」
 ```
 
-- **SELECT 即新会话**：卡片端每次 SELECT 都从干净状态开始，出站 payload 在此时快照。
+- **SELECT 即新会话**：卡片端每次 SELECT 都从干净状态开始，出站 payload（一个 TTE1 信封）
+  在此时快照。
 - `BEGIN` 同时告知对方「我的长度和 CRC」，并从对方应答里得到对方的长度和 CRC。
 - 主动方先把自己的数据推完（`DATA*` → `END`），再把自己的数据取回（`PULL*`）。
 - `END` 通过后，卡片才提交收到的数据；主动方全部 `PULL` 完并校验长度与 CRC 后才算收到。
@@ -111,49 +122,141 @@ IDLE ──BEGIN──▶ RECEIVING ──END(OK)──▶ SERVING ──BYE─�
 | `6F05` | payload 超过 65535 字节 |
 | `6F06` | 未知命令 / AID 不对（UNSUPPORTED） |
 
-## 7. 代码结构
+## 7. 应用层信封 TTE1（v0.2.0）
+
+链路层只认 opaque 字节；`Store` 在每个方向把内容编码成一个 TTE1 信封再交给链路层。
+一次贴贴每个方向恰好一个信封。
+
+### 7.1 信封格式（big-endian）
+
+```
+偏移      长度   内容
+0..3      4      魔数 "TTE1"（54 54 45 31）
+4         1      kind：0 NONE / 1 TEXT / 2 FILE
+5         1      version = 1
+6..13     8      ack.transferId（int64）
+14..21    8      ack.offset（int64，≥ 0）
+22..      ...    kind 对应的 body
+```
+
+- `TEXT`（kind=1）：body 为 UTF-8 文本字节；App 限制文本 ≤ 16 KiB，加上 22 字节头部
+  必须 ≤ 65535。
+- `NONE`（kind=0）：body 为空；通常用于「只回 ACK，不带内容」。
+- `FILE`（kind=2）：body 为：
+
+```
+偏移（相对 body） 长度      内容
+0..7              8         transferId（int64）
+8..15             8         totalSize（int64，> 0）
+16..23            8         offset（int64，≥ 0 且 ≤ totalSize）
+24..25            2         nameLen（uint16，1..255）
+26..26+nameLen    nameLen   文件名 UTF-8 字节
+之后              剩余       分片数据（1..32768 字节）
+```
+
+编码时会校验：`totalSize > 0`、`offset + data.size ≤ totalSize`、分片非空且
+≤ 32768 字节、文件名非空且 ≤ 255 字节、整个信封 ≤ 65535 字节；不满足则抛异常
+（调用方回退为 NONE 信封）。解码失败（长度、版本、kind、边界不合法）返回 null：
+以 `TTE1` 开头但解码失败的 payload 直接忽略，不以 `TTE1` 开头的 payload 视为旧版明文文本。
+
+### 7.2 文件传输与 ACK 续传
+
+每个信封的 `ack` 字段表示「我已经写入对方当前文件传输的多少字节」：
+
+- 本机收到文件分片时，`FileAssembler` 把分片按 `offset` 写入
+  `files/incoming/part-<transferId>.bin`，进度写入 `files/incoming/state.properties`。
+- 下一次贴贴构建出站信封时（`Store.beginOutgoingSession`），读取当前未完成（或刚完成）
+  的接收状态，把 `(incoming.transferId, incoming.receivedOffset)` 填进 `ack`。
+- 对方收到信封后，先看 `ack`：若 `ack.transferId` 匹配它当前正在发送的文件，且
+  `ack.offset` 小于它这一贴开始时的发送偏移，就把发送进度回退到 `ack.offset`，并取消
+  本次送达后的推进。随后再处理信封里的 TEXT / FILE 内容。
+- 贴贴成功送达（主动方 BYE 成功，或卡片端 `onDelivered`）后，发送方把发送进度推进
+  本次分片长度。默认一贴推进一片 32 KiB。
+- 因此：
+  - 正常情况每次贴贴双向各推进 32 KiB；
+  - 丢片、半路断开、分片顺序不对时，下一贴的 `ack` 会把发送进度拉回正确位置重发；
+  - 全部收完（`receivedOffset == totalSize`）后，分片被重命名 / 复制到
+    `files/received/<唯一文件名>`，并记录到「最近收到」。
+
+文件接收状态机（`FileAssembler.receive` 返回值）：
+
+| 事件 | 含义 |
+| --- | --- |
+| `STARTED` | 新传输的第一个分片（offset 必须为 0）已写入 |
+| `PROGRESS` | 后续分片连续写入，进度增加 |
+| `COMPLETED` | 写满 `totalSize`，已落盘并生成历史记录 |
+| `DUPLICATE` | 已收过的偏移 / 已完成传输的重复分片，忽略且不破坏文件 |
+| `GAP` | 分片偏移大于当前进度（或新传输首片 offset ≠ 0），要求从缺口重发 |
+| `REJECTED` | `totalSize` 不一致、越界或写盘失败；不改变已有进度 |
+
+### 7.3 文件名与大小限制
+
+- 文件名清洗（`FileNames.sanitize`）：取最后一段路径、去掉控制字符、把
+  `<>:"|?*` 替换为 `_`、去掉结尾的 `.` 与空格、UTF-8 截断到 200 字节，空则回退 `file`。
+- 重名时不覆盖已有文件，改为 `name (1).ext`、`name (2).ext` 等。
+- App 限制：单文件 ≤ 512 MiB，禁止空文件；单次分片 ≤ 32 KiB。
+- 收到的文件保存在应用私有 `files/received/`，通过 `FileProvider`（`${applicationId}.files`）
+  临时授予读权限供「打开 / 分享」。
+
+## 8. 代码结构
 
 包名 `io.github.youzixstar.tietie`：
 
 ```
 protocol/
-  Protocol.java        常量、CRC32、分块计数
-  Apdus.java           APDU 编解码工具
-  ProtocolException.java  （extends IOException，带 SW）
-  CardSession.java     HCE 侧状态机（纯 Java，可单测）
-  Initiator.java       读卡侧流程（纯 Java，可单测）
-  (Android 层)
-  NfcCardService.java  HostApduService，驱动 CardSession
-  MainActivity.java    UI + reader mode，驱动 Initiator
-  Store.java           文本/历史持久化
+  Protocol.kt           常量、CRC32、分块计数
+  Apdus.kt              APDU 编解码工具
+  ProtocolException.kt  （extends IOException，带 SW）
+  CardSession.kt        HCE 侧状态机（纯 Kotlin，可单测）
+  Initiator.kt          读卡侧流程（纯 Kotlin，可单测）
+  TransferEnvelope.kt   TTE1 应用信封编解码
+  FileAssembler.kt      接收文件组装、续传与落盘（纯 JVM）
+  FileNames.kt          UTF-8 截断与文件名清洗
+(Android 层)
+  NfcCardService.kt     HostApduService，驱动 CardSession
+  MainActivity.kt       Compose 宿主、reader mode、文件选择、打开 / 分享
+  Store.kt             出站内容、历史、文件发送进度与 TTE1 收发
+  TieTieUiState.kt      界面状态
+  Formatters.kt         字节数 / 时间格式化
+ui/
+  TieTieTheme.kt        Miuix 主题
+  TieTieScreen.kt       Miuix OS4 glass 界面
 ```
 
 对外 API（Android 层依赖）：
 
-```java
+```kotlin
 // 卡片侧：每次 SELECT 新建一个会话
-CardSession session = new CardSession(outgoingBytes, listener);
-byte[] response = session.process(commandApdu); // 含 SW
+val session = CardSession(outgoingBytes, listener)
+val response: ByteArray = session.process(commandApdu) // 含 SW
 
 interface CardSession.Listener {
-    default void onReceived(byte[] payload) {} // 收到并校验通过主动方数据
-    default void onDelivered() {}             // 自己的数据已被完整取走
+    fun onReceived(payload: ByteArray) {} // 收到并校验通过主动方数据
+    fun onDelivered() {}                  // 自己的数据已被完整取走
 }
 
 // 读卡侧：阻塞执行一次完整交换
-public interface Initiator.Transport {
-    byte[] transceive(byte[] commandApdu) throws IOException; // 返回 data+SW
+fun interface Initiator.Transport {
+    @Throws(IOException::class)
+    fun transceive(commandApdu: ByteArray): ByteArray // 返回 data+SW
 }
-byte[] remotePayload = new Initiator(transport).exchange(myBytes);
+val remotePayload: ByteArray = Initiator(transport).exchange(myBytes)
+
+// 应用层
+val outgoing = store.beginOutgoingSession()            // 快照本贴出站信封 + 记账
+val received = Initiator { iso.transceive(it) }.exchange(outgoing.bytes)
+val summary = store.receiveFromPeer(outgoing, received) // 对账 ACK 并处理内容
+store.completeOutgoingSession(outgoing)                 // 送达后推进发送进度
 ```
 
-JVM 单测用假 Transport 直接驱动 `CardSession` 与 `Initiator` 回环，不依赖 Android。
+JVM 单测用假 Transport 直接驱动 `CardSession` 与 `Initiator` 回环，不依赖 Android；
+另有 `TransferEnvelopeTest`、`FileAssemblerTest`、`TextAndNamesTest` 覆盖信封、文件组装与命名。
 
-## 8. 已知限制与后续
+## 9. 已知限制与后续
 
 - 仅 Android；iPhone 不能作为卡片方。
 - 屏幕需解锁、NFC 打开、App 在前台；手机要贴到 NFC 天线位置。
 - 明文、无身份认证；后续可加分块签名 / 会话密钥。
 - 大 payload 只能靠多块短 APDU；后续可尝试扩展 APDU 提速。
-- v0.1 只做数据链路。下一步是在这条链路上做 gossip：动态、名片、传递路径，
-  也就是「贴贴网」。
+- 文件传输一次贴贴每方向只推进一片 32 KiB，属于为稳定与简单做的取舍。
+- 下一步是在这条链路上做 gossip：动态、名片、传递路径，也就是「贴贴网」。
