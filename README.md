@@ -14,7 +14,9 @@ built on Host Card Emulation (HCE) and NFC reader mode: no network, no
 Bluetooth, no server. The UI is built with Kotlin, Jetpack Compose and Miuix
 (OS4 glass style).
 
-## 当前版本：v0.4.5
+## 当前版本：v0.4.6
+
+v0.4.6 更换应用图标：白底黑色的两台手机对贴，中间是触碰点和两层信号波纹，替代原先容易被看成「暂停键」的两条竖胶囊；同时提供适配 Android 13 主题图标的单色版本。
 
 v0.4.5 让接收端也能看到实时进度：以前 HCE 卡片方在贴贴时虽然已经写入分片，但界面状态只在 Activity 回到前台时刷新，所以只有发送端有进度条。现在 `Store` 在接收或推进文件分片后主动通知界面刷新，接收端每贴一次就会更新「正在接收」卡片的百分比与字节数，收完后立刻出现在「最近收到」。另外把钱包抢占 NFC 的失败弹窗改了：标题和说明改为直白的短句，只保留三条设置建议，不再按机型列长段路径。
 
@@ -209,12 +211,12 @@ JVM 单测用假传输把 `Initiator` 与 `CardSession` 回环起来，覆盖协
 
 ### 发版（打 tag → Release）
 
-1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.4.4` → `0.4.5`，同时把 `versionCode` 加一），提交到 `main`。
+1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.4.5` → `0.4.6`，同时把 `versionCode` 加一），提交到 `main`。
 2. 打 tag 并推送：
 
    ```bash
-   git tag -a v0.4.5 -m "贴贴 v0.4.5"
-   git push origin v0.4.5
+   git tag -a v0.4.6 -m "贴贴 v0.4.6"
+   git push origin v0.4.6
    ```
 
 3. 推送 `v*` tag 会触发 `Build` 工作流：`build` 通过后，`release` job 下载 `tietie-release` artifact，把它重命名为 `tietie-<tag>.apk`，生成 `tietie-<tag>.apk.sha256`，再用 `gh release create` 生成带自动发行说明的 Release。
