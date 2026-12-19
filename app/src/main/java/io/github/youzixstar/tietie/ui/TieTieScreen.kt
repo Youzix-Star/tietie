@@ -9,7 +9,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -52,8 +51,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -72,6 +69,7 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -380,64 +378,11 @@ private fun TiePage(
 
 @Composable
 private fun TieTieBackground(isDark: Boolean) {
-    val top = if (isDark) Color(0xFF090B10) else Color(0xFFF4F6EE)
-    val middle = if (isDark) Color(0xFF10161B) else Color(0xFFEDF2F8)
-    val bottom = if (isDark) Color(0xFF0A0E0C) else Color(0xFFF8F3EA)
-
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        drawRect(
-            brush = Brush.linearGradient(
-                colors = listOf(top, middle, bottom),
-                start = Offset.Zero,
-                end = Offset(size.width, size.height),
-            ),
-        )
-
-        val radius1 = size.width * 0.9f
-        val center1 = Offset(size.width * 0.08f, size.height * 0.14f)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    if (isDark) Color(0x66B8F000) else Color(0x77CDEB6B),
-                    Color.Transparent,
-                ),
-                center = center1,
-                radius = radius1,
-            ),
-            radius = radius1,
-            center = center1,
-        )
-
-        val radius2 = size.width * 0.8f
-        val center2 = Offset(size.width * 0.96f, size.height * 0.46f)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    if (isDark) Color(0x5532C7B4) else Color(0x66A7D7E8),
-                    Color.Transparent,
-                ),
-                center = center2,
-                radius = radius2,
-            ),
-            radius = radius2,
-            center = center2,
-        )
-
-        val radius3 = size.width * 0.95f
-        val center3 = Offset(size.width * 0.18f, size.height * 0.92f)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    if (isDark) Color(0x407A5CFF) else Color(0x55F0B6CC),
-                    Color.Transparent,
-                ),
-                center = center3,
-                radius = radius3,
-            ),
-            radius = radius3,
-            center = center3,
-        )
-    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(if (isDark) Color(0xFF0D0D0F) else Color.White),
+    )
 }
 
 @Composable
@@ -650,7 +595,7 @@ private fun OutboxCard(
                 Spacer(Modifier.height(12.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Button(
                         onClick = onPickFile,
@@ -659,16 +604,14 @@ private fun OutboxCard(
                         Text(text = "更换文件", style = MiuixTheme.textStyles.button)
                     }
                     if (file.completed) {
-                        TextAction(
+                        TextButton(
                             text = "重发",
                             onClick = onRestartFile,
-                            color = colors.onSurfaceSecondary,
                         )
                     }
-                    TextAction(
+                    TextButton(
                         text = "移除",
                         onClick = onClearFile,
-                        color = colors.onSurfaceSecondary,
                     )
                 }
             }
