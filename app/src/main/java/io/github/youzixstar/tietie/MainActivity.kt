@@ -298,15 +298,9 @@ class MainActivity : ComponentActivity() {
             val walletSelfHeld = runCatching {
                 roleManager.isRoleHeld(RoleManager.ROLE_WALLET)
             }.getOrDefault(false)
-            val walletHolders = runCatching {
-                roleManager.getRoleHolders(RoleManager.ROLE_WALLET)
-            }.fold(
-                onSuccess = { it.joinToString(",").ifEmpty { "none" } },
-                onFailure = { "unreadable(${it.javaClass.simpleName})" },
-            )
             Logs.i(
                 TAG,
-                "walletRole: available=$walletAvailable selfHeld=$walletSelfHeld holders=$walletHolders",
+                "walletRole: available=$walletAvailable selfHeld=$walletSelfHeld",
             )
         }
         try {
