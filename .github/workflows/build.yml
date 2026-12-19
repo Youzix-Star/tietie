@@ -127,6 +127,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           test -f dist/app-release.apk
@@ -134,12 +135,13 @@ jobs:
           cp dist/app-release.apk "$APK"
           sha256sum "$APK" > "${APK}.sha256"
           echo "Release asset: $APK ($(stat -c%s "$APK") bytes)"
-          if gh release view "$TAG" > /dev/null 2>&1; then
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
             # Re-running the workflow for an existing tag replaces the assets and
             # keeps the existing release notes.
-            gh release upload "$TAG" "$APK" "${APK}.sha256" --clobber
+            gh release upload "$TAG" "$APK" "${APK}.sha256" --repo "$REPO" --clobber
           else
             gh release create "$TAG" "$APK" "${APK}.sha256" \
+              --repo "$REPO" \
               --title "贴贴 ${TAG}" \
               --generate-notes \
               --verify-tag
