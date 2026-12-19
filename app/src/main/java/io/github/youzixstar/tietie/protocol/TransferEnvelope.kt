@@ -40,8 +40,11 @@ object TransferEnvelope {
     const val FILE_META_SIZE = 26
     const val MAX_NAME_BYTES = 255
 
-    /** Largest file chunk carried by one envelope (keeps a full payload well under 64 KiB). */
-    const val MAX_FILE_CHUNK = 32 * 1024
+    /**
+     * Largest file chunk carried by one envelope: the 64 KiB protocol payload
+     * minus envelope/file headers and the longest allowed file name.
+     */
+    const val MAX_FILE_CHUNK = Protocol.MAX_PAYLOAD - HEADER_SIZE - FILE_META_SIZE - MAX_NAME_BYTES
 
     private val MAGIC = byteArrayOf(0x54, 0x54, 0x45, 0x31) // "TTE1"
 

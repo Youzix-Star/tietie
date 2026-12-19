@@ -7,11 +7,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 
 @Composable
-fun TieTieTheme(content: @Composable () -> Unit) {
-    val controller = remember {
-        // 不指定 keyColor：浅/深色控件配色交给系统动态取色（回退到 Miuix 默认配色），
-        // 与纯白/近黑页面背景保持一致，不再带自定义黄绿的米色/橄榄色调。
-        ThemeController(colorSchemeMode = ColorSchemeMode.MonetSystem)
+fun TieTieTheme(monet: Boolean = true, content: @Composable () -> Unit) {
+    val controller = remember(monet) {
+        // Monet 开启时跟随系统壁纸取色；关闭时使用 Miuix 默认的浅/深色配色。
+        ThemeController(
+            colorSchemeMode = if (monet) ColorSchemeMode.MonetSystem else ColorSchemeMode.System,
+        )
     }
     MiuixTheme(controller = controller, content = content)
 }

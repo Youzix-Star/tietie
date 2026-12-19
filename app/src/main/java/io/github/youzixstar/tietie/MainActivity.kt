@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var welcomeDone by remember { mutableStateOf(welcomePrefs.getBoolean("seen", false)) }
             if (!welcomeDone) {
-                TieTieTheme {
+                TieTieTheme(monet = uiState.monet) {
                     WelcomeScreen(
                         dark = isSystemInDarkTheme(),
                         onEnter = {
@@ -158,6 +158,10 @@ class MainActivity : ComponentActivity() {
                 },
                 onAutoUpdateChange = { enabled ->
                     store.setAutoUpdateEnabled(enabled)
+                    refreshFromStore()
+                },
+                onMonetChange = { enabled ->
+                    store.setMonetEnabled(enabled)
                     refreshFromStore()
                 },
             )
@@ -413,6 +417,7 @@ class MainActivity : ComponentActivity() {
                 exchanging = exchanging,
                 chunkKb = store.getChunkKb(),
                 autoUpdate = store.isAutoUpdateEnabled(),
+                monet = store.isMonetEnabled(),
             )
         }
     }

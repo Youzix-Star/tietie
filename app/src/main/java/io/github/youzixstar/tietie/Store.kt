@@ -102,6 +102,7 @@ class Store private constructor(context: Context) {
         private const val KEY_OUTGOING = "outgoing_file"
         private const val KEY_CHUNK_KB = "chunk_kb"
         private const val KEY_AUTO_UPDATE = "auto_update"
+        private const val KEY_MONET = "monet_colors"
         private const val KEY_HISTORY_DEFAULT = "[]"
         private const val TAG = "STORE"
 
@@ -167,6 +168,17 @@ class Store private constructor(context: Context) {
         if (isAutoUpdateEnabled() == enabled) return
         Logs.i(TAG, "auto update -> $enabled")
         prefs.edit().putBoolean(KEY_AUTO_UPDATE, enabled).apply()
+    }
+
+    /** Whether Monet dynamic colors are used instead of the default palette. */
+    @Synchronized
+    fun isMonetEnabled(): Boolean = prefs.getBoolean(KEY_MONET, true)
+
+    @Synchronized
+    fun setMonetEnabled(enabled: Boolean) {
+        if (isMonetEnabled() == enabled) return
+        Logs.i(TAG, "monet colors -> $enabled")
+        prefs.edit().putBoolean(KEY_MONET, enabled).apply()
     }
 
     @Synchronized

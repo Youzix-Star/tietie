@@ -120,6 +120,7 @@ import io.github.youzixstar.tietie.TieTieUiState
 import io.github.youzixstar.tietie.formatBytes
 import io.github.youzixstar.tietie.formatTime
 import io.github.youzixstar.tietie.protocol.IncomingFile
+import io.github.youzixstar.tietie.protocol.Protocol
 import io.github.youzixstar.tietie.protocol.Utf8
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -165,8 +166,9 @@ fun TieTieApp(
     onDismissNfcHelp: () -> Unit,
     onChunkKbChange: (Int) -> Unit,
     onAutoUpdateChange: (Boolean) -> Unit,
+    onMonetChange: (Boolean) -> Unit,
 ) {
-    TieTieTheme {
+    TieTieTheme(monet = state.monet) {
         val isDark = isSystemInDarkTheme()
         val glassStyle = remember(isDark) { GlassDefaults.style(isDark) }
         val pageBackdrop = rememberLayerBackdrop()
@@ -267,7 +269,7 @@ fun TieTieApp(
                 }
             }
 
-            val chunkPresets = listOf(4, 8, 16, 32)
+            val chunkPresets = listOf(4, 8, 16, 32, 48, 63)
             val isPreset = state.chunkKb in chunkPresets
             GlassIconDropdownMenu(
                 show = showSettingsMenu,
@@ -300,6 +302,16 @@ fun TieTieApp(
                                         onClick = { showCustomChunkDialog = true },
                                     ),
                                 ),
+                            ),
+                        ),
+                    ),
+                    DropdownEntry(
+                        items = listOf(
+                            DropdownItem(
+                                text = "Monet 颜色",
+                                summary = "跟随系统壁纸取色",
+                                selected = state.monet,
+                                onClick = { onMonetChange(!state.monet) },
                             ),
                         ),
                     ),
@@ -549,14 +561,14 @@ private fun CustomChunkDialog(
         onDismissRequest = onDismiss,
         backdrop = backdrop,
         title = "自定义单次传输大小",
-        summary = "范围 ${Store.MIN_CHUNK_KB}–${Store.MAX_CHUNK_KB} KB，每次贴贴发送一个分片",
+        summary = "范围 ${Store.MIN_CHUNK_KB}–${Store.MAX_CHUNK_KB} KB，" +
+            "上限为协议单个信封 ${Protocol.MAX_PAYLOAD / 1024} KB",
         onDismissFinished = onDismiss,
     ) {
         MiuixTextField(
             value = input,
             onValueChange = { raw ->
-                val digits = raw.filter { it.isDigit() }.take(2)
-                input = digits
+                input = raw.filter { it.isDigit() }.take(5)
             },
             modifier = Modifier.fillMaxWidth(),
             label = "KB",
@@ -565,6 +577,15 @@ private fun CustomChunkDialog(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
         )
+        if (parsed != null && !valid) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "范围 ${Store.MIN_CHUNK_KB}–${Store.MAX_CHUNK_KB} KB，单个信封装不下更多",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.error,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        }
         Spacer(Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),

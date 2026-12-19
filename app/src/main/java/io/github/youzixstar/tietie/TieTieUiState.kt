@@ -28,4 +28,5 @@ data class TieTieUiState(
     val showNfcHelp: Boolean = false,
     val chunkKb: Int = Store.DEFAULT_CHUNK_KB,
     val autoUpdate: Boolean = true,
+    val monet: Boolean = true,
 )
