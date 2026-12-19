@@ -90,7 +90,8 @@ object Apdus {
     }
 
     /** Uppercase hex string of [bytes] without separators ("" for empty input). */
-    fun hex(bytes: ByteArray): String {
+    fun hex(bytes: ByteArray?): String {
+        if (bytes == null) return "null"
         if (bytes.isEmpty()) return ""
         val digits = "0123456789ABCDEF"
         val out = CharArray(bytes.size * 2)
