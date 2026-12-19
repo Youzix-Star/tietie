@@ -14,9 +14,13 @@ built on Host Card Emulation (HCE) and NFC reader mode: no network, no
 Bluetooth, no server. The UI is built with Kotlin, Jetpack Compose and Miuix
 (OS4 glass style).
 
-## 当前版本：v0.3.3
+## 当前版本：v0.4.0
 
-v0.3.3 修复贡献者详情弹窗里「打开 GitHub」与「关闭」两个按钮紧贴的问题，为按钮之间补上间距。
+v0.4.0 新增「诊断日志」：在「关于 → 诊断日志」里可以实时查看 NFC 读卡、HCE 应答、
+每一步 APDU 收发、协议状态机、文件分片与落盘、发送进度确认等完整过程记录，支持复制、
+分享日志文件和清空。日志保存在应用的 `files/logs/tietie.log`（超过 2 MiB 自动轮转为
+`tietie.log.1`），只记录长度、ID、偏移、CRC 与 APDU 十六进制，不记录文字正文。
+同时为 `SW=6A82`（读卡方选到其它卡或对方未启用贴贴 HCE）补充了更明确的提示。
 
 v0.3.2 的页面切换改用 Miuix 官方导航 `NavDisplay` 的 `MiuixDefault` 转场（屏幕圆角裁剪、
 遮罩与预测性返回），并恢复关于页的「主要贡献者」栏，目前只展示 Youzix_Star 与深度求索两位。
@@ -87,6 +91,8 @@ Android 从 9 开始弃用 Android Beam，从 10 开始彻底移除。系统不�
   跟随系统深浅色；在支持 RenderEffect 的设备上启用模糊 / 折射效果。
 - 关于页沿用「一中帮」的设计：OS3 动态效果背景、Hero 滚动逐级淡出、主要贡献者墙（Youzix_Star
   与深度求索）、开源许可列表；点击音符盒有音符粒子彩蛋，连点三下触发角色跳舞配乐。
+- 诊断日志：关于页 →「诊断日志」，实时查看 NFC 读卡与 HCE 应答、APDU 十六进制、
+  协议状态变化、文件分片读写与发送进度，可一键复制、分享日志文件或清空。
 - 不需要网络、蓝牙或服务器；安装包不申请 `INTERNET` 权限（「检查更新」只是在浏览器打开
   GitHub Releases 页面）。
 - 本地保存最近收到的内容（最多 20 条），可清空；清空会同时删除收到的文件和接收进度。
@@ -124,6 +130,8 @@ Store（SharedPreferences + FileAssembler）        Store（SharedPreferences + 
 | [`app/src/main/java/.../ui/AboutScreen.kt`](app/src/main/java/io/github/youzixstar/tietie/ui/AboutScreen.kt) | 关于页：OS3 动态效果背景、Hero、信息卡片、开源许可入口与彩蛋宿主 |
 | [`app/src/main/java/.../ui/ContributorWall.kt`](app/src/main/java/io/github/youzixstar/tietie/ui/ContributorWall.kt) | 蜂窝贡献者墙：拖拽、双指缩放、惯性回弹与点按详情（改编自 Duck-Detector，Apache-2.0） |
 | [`app/src/main/java/.../ui/LicenseScreen.kt`](app/src/main/java/io/github/youzixstar/tietie/ui/LicenseScreen.kt) | 开源许可页（aboutLibraries 自动收集依赖与许可证全文） |
+| [`app/src/main/java/.../ui/LogScreen.kt`](app/src/main/java/io/github/youzixstar/tietie/ui/LogScreen.kt) | 诊断日志页：实时查看、复制、分享与清空日志 |
+| [`app/src/main/java/.../Logs.kt`](app/src/main/java/io/github/youzixstar/tietie/Logs.kt) | 诊断日志器：文件轮转、内存尾部缓存与 `TTE1` 信封摘要 |
 | [`app/src/main/java/.../ui/egg/`](app/src/main/java/io/github/youzixstar/tietie/ui/egg) | 音符盒彩蛋：果冻曲线、Minecraft 音符粒子与角色跳舞配乐 |
 | [`app/src/main/java/.../MainActivity.kt`](app/src/main/java/io/github/youzixstar/tietie/MainActivity.kt) | 界面状态、NFC reader mode、文件选择、打开 / 分享收到文件 |
 | [`app/src/main/java/.../NfcCardService.kt`](app/src/main/java/io/github/youzixstar/tietie/NfcCardService.kt) | HCE 服务：`HostApduService` 驱动 `CardSession` |
@@ -175,12 +183,12 @@ JVM 单测用假传输把 `Initiator` 与 `CardSession` 回环起来，覆盖协
 
 ### 发版（打 tag → Release）
 
-1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.3.3` → `0.4.0`，同时把 `versionCode` 加一），提交到 `main`。
+1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.4.0` → `0.5.0`，同时把 `versionCode` 加一），提交到 `main`。
 2. 打 tag 并推送：
 
    ```bash
-   git tag -a v0.3.3 -m "贴贴 v0.3.3"
-   git push origin v0.3.3
+   git tag -a v0.4.0 -m "贴贴 v0.4.0"
+   git push origin v0.4.0
    ```
 
 3. 推送 `v*` tag 会触发 `Build` 工作流：`build` 通过后，`release` job 下载 `tietie-release` artifact，把它重命名为 `tietie-<tag>.apk`，生成 `tietie-<tag>.apk.sha256`，再用 `gh release create` 生成带自动发行说明的 Release。

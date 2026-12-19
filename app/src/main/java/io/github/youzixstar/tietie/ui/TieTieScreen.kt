@@ -128,6 +128,9 @@ private sealed interface TieTieRoute : NavKey {
 
     @Serializable
     data object Licenses : TieTieRoute
+
+    @Serializable
+    data object Logs : TieTieRoute
 }
 
 @Composable
@@ -211,10 +214,19 @@ fun TieTieApp(
                         pageBackdrop = pageBackdrop,
                         onClose = { backStack.removeLastOrNull() },
                         onOpenLicenses = { backStack.add(TieTieRoute.Licenses) },
+                        onOpenLogs = { backStack.add(TieTieRoute.Logs) },
                     )
                 }
                 entry<TieTieRoute.Licenses> {
                     LicenseScreen(
+                        isDark = isDark,
+                        glassStyle = glassStyle,
+                        pageBackdrop = pageBackdrop,
+                        onClose = { backStack.removeLastOrNull() },
+                    )
+                }
+                entry<TieTieRoute.Logs> {
+                    LogScreen(
                         isDark = isDark,
                         glassStyle = glassStyle,
                         pageBackdrop = pageBackdrop,

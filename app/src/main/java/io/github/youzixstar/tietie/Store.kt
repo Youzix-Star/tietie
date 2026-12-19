@@ -10,7 +10,9 @@ import io.github.youzixstar.tietie.protocol.IncomingFile
 import io.github.youzixstar.tietie.protocol.TransferEnvelope
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.security.SecureRandom
+import java.util.Locale
 
 enum class OutboxMode(val key: String) {
     TEXT("text"),
@@ -94,6 +96,7 @@ class Store private constructor(context: Context) {
         private const val KEY_MODE = "outbox_mode"
         private const val KEY_OUTGOING = "outgoing_file"
         private const val KEY_HISTORY_DEFAULT = "[]"
+        private const val TAG = "STORE"
 
         @Volatile
         private var instance: Store? = null
@@ -113,6 +116,11 @@ class Store private constructor(context: Context) {
     private val assembler = FileAssembler(context.filesDir)
     private val random = SecureRandom()
 
+    init {
+        Logs.init(File(context.filesDir, "logs"))
+        Logs.i(TAG, "Store initialized filesDir=${context.filesDir}")
+    }
+
     // ------------------------------------------------------------------ outbox text / mode
 
     @Synchronized
@@ -131,6 +139,7 @@ class Store private constructor(context: Context) {
     @Synchronized
     fun setOutboxMode(mode: OutboxMode) {
         if (getOutboxMode() == mode) return
+        Logs.i(TAG, "outbox mode ${getOutboxMode()} -> $mode")
         prefs.edit().putString(KEY_MODE, mode.key).apply()
     }
 
@@ -167,10 +176,16 @@ class Store private constructor(context: Context) {
             .putString(KEY_OUTGOING, outgoingToJson(file))
             .putString(KEY_MODE, OutboxMode.FILE.key)
             .apply()
+        Logs.i(
+            TAG,
+            "outgoing file selected name='${file.name}' size=${file.totalSize}B " +
+                "transferId=${file.transferId}",
+        )
     }
 
     @Synchronized
     fun clearOutgoingFile() {
+        Logs.i(TAG, "clear outgoing file (${getOutgoingFile()?.let { "'${it.name}' sent=${it.sentOffset}/${it.totalSize}" } ?: "none"})")
         prefs.edit().remove(KEY_OUTGOING).apply()
     }
 
@@ -178,7 +193,13 @@ class Store private constructor(context: Context) {
     @Synchronized
     fun restartOutgoingFile() {
         val file = getOutgoingFile() ?: return
-        saveOutgoingFile(file.copy(transferId = newTransferId(), sentOffset = 0L))
+        val restarted = file.copy(transferId = newTransferId(), sentOffset = 0L)
+        Logs.i(
+            TAG,
+            "restart outgoing file name='${file.name}' oldId=${file.transferId} " +
+                "newId=${restarted.transferId} size=${file.totalSize}B",
+        )
+        saveOutgoingFile(restarted)
     }
 
     private fun saveOutgoingFile(file: OutgoingFile) {
@@ -205,6 +226,7 @@ class Store private constructor(context: Context) {
 
     @Synchronized
     fun clearHistory() {
+        Logs.i(TAG, "clear history (entries=${getHistory().size}, incoming=${assembler.currentState()})")
         prefs.edit().putString(KEY_HISTORY, KEY_HISTORY_DEFAULT).apply()
         try {
             assembler.clear()
@@ -299,11 +321,24 @@ class Store private constructor(context: Context) {
         var readFailed = false
 
         if (mode == OutboxMode.FILE) {
-            if (file != null && !file.completed) {
+            if (file == null) {
+                Logs.w(TAG, "beginOutgoingSession: FILE mode but no outgoing file; payload NONE")
+            } else if (file.completed) {
+                Logs.i(
+                    TAG,
+                    "beginOutgoingSession: outgoing file '${file.name}' already completed " +
+                        "(${file.sentOffset}/${file.totalSize})",
+                )
+            } else {
                 val want = minOf(
                     TransferEnvelope.MAX_FILE_CHUNK.toLong(),
                     file.totalSize - file.sentOffset,
                 ).toInt()
+                Logs.i(
+                    TAG,
+                    "beginOutgoingSession: reading file chunk name='${file.name}' " +
+                        "id=${file.transferId} off=${file.sentOffset} want=${want}B uri=${file.uri}",
+                )
                 val data = readUriRange(file.uri, file.sentOffset, want)
                 if (data != null && data.size == want) {
                     payload = TransferEnvelope.Payload.FileChunk(
@@ -316,21 +351,37 @@ class Store private constructor(context: Context) {
                     fileId = file.transferId
                     offsetBefore = file.sentOffset
                     chunkLength = want
+                    Logs.i(
+                        TAG,
+                        "beginOutgoingSession: file chunk ready ${data.size}B " +
+                            "crc=${String.format(Locale.US, "%08X", io.github.youzixstar.tietie.protocol.Protocol.crc32(data))}",
+                    )
                 } else {
                     readFailed = true
+                    Logs.e(
+                        TAG,
+                        "beginOutgoingSession: readUriRange failed (got ${data?.size ?: -1}B, want ${want}B)",
+                    )
                 }
             }
         } else {
             payload = TransferEnvelope.Payload.Text(getOutbox())
+            Logs.d(TAG, "beginOutgoingSession: TEXT payload")
         }
 
         val bytes = try {
             TransferEnvelope.encode(TransferEnvelope.Envelope(ack, payload))
-        } catch (_: IllegalArgumentException) {
+        } catch (e: IllegalArgumentException) {
+            Logs.e(TAG, "beginOutgoingSession: encode failed (${e.message}); falling back to NONE", e)
             TransferEnvelope.encode(
                 TransferEnvelope.Envelope(ack, TransferEnvelope.Payload.None),
             )
         }
+        Logs.i(
+            TAG,
+            "beginOutgoingSession: mode=$mode incoming=${incoming?.let { "${it.name} id=${it.transferId} off=${it.receivedOffset}/${it.totalSize} done=${it.completed}" } ?: "none"} " +
+                "envelope=${bytes.size}B ${Logs.envelopeSummary(bytes)}",
+        )
         return OutgoingSession(
             bytes = bytes,
             fileTransferId = fileId,
@@ -351,15 +402,22 @@ class Store private constructor(context: Context) {
         payload: ByteArray,
         now: Long = System.currentTimeMillis(),
     ): ReceiveSummary {
+        Logs.i(
+            TAG,
+            "receiveFromPeer payload=${payload.size}B ${Logs.envelopeSummary(payload)} " +
+                "session=${session?.let { "fileId=${it.fileTransferId} offBefore=${it.fileOffsetBefore} chunk=${it.fileChunkLength} advance=${it.advanceOnDelivered}" } ?: "null"}",
+        )
         val envelope = TransferEnvelope.decodeOrNull(payload)
         if (envelope == null) {
             if (TransferEnvelope.looksLikeEnvelope(payload)) {
                 // Corrupted new-style envelope: never store it as text.
+                Logs.w(TAG, "receiveFromPeer: corrupted TTE1 envelope; dropped")
                 return ReceiveSummary()
             }
             // Legacy v0.1 peer: raw UTF-8 text.
             val text = String(payload, Charsets.UTF_8)
             addReceivedTextInternal(text, now)
+            Logs.i(TAG, "receiveFromPeer: legacy raw text ${payload.size}B stored")
             return ReceiveSummary(legacy = true, textReceived = true, textBytes = payload.size)
         }
 
@@ -369,26 +427,57 @@ class Store private constructor(context: Context) {
             val file = getOutgoingFile()
             if (file != null && file.transferId == session.fileTransferId) {
                 val ack = envelope.ack
+                Logs.d(
+                    TAG,
+                    "ack check: peerAck=(id=${ack.transferId}, off=${ack.offset}) " +
+                        "sessionFile=(id=${file.transferId}, offBefore=${session.fileOffsetBefore}, sent=${file.sentOffset})",
+                )
                 if (ack.transferId == file.transferId && ack.offset < session.fileOffsetBefore) {
-                    saveOutgoingFile(file.copy(sentOffset = ack.offset.coerceIn(0L, file.totalSize)))
+                    val rewound = ack.offset.coerceIn(0L, file.totalSize)
+                    Logs.w(
+                        TAG,
+                        "peer ack rewinds outgoing file '${file.name}' from ${file.sentOffset} to $rewound; " +
+                            "chunk advance disabled for this tap",
+                    )
+                    saveOutgoingFile(file.copy(sentOffset = rewound))
                     session.advanceOnDelivered = false
                 }
+            } else {
+                Logs.d(
+                    TAG,
+                    "ack check: outgoing file changed (current id=${file?.transferId} session id=${session.fileTransferId})",
+                )
             }
         }
 
         return when (val payloadValue = envelope.payload) {
-            TransferEnvelope.Payload.None -> ReceiveSummary()
+            TransferEnvelope.Payload.None -> {
+                Logs.i(TAG, "receiveFromPeer: NONE payload")
+                ReceiveSummary()
+            }
 
             is TransferEnvelope.Payload.Text -> {
                 addReceivedTextInternal(payloadValue.text, now)
+                val bytes = payloadValue.text.toByteArray(Charsets.UTF_8).size
+                Logs.i(TAG, "receiveFromPeer: TEXT stored ${bytes}B")
                 ReceiveSummary(
                     textReceived = true,
-                    textBytes = payloadValue.text.toByteArray(Charsets.UTF_8).size,
+                    textBytes = bytes,
                 )
             }
 
             is TransferEnvelope.Payload.FileChunk -> {
+                Logs.i(
+                    TAG,
+                    "receiveFromPeer: FILE chunk name='${payloadValue.name}' id=${payloadValue.transferId} " +
+                        "off=${payloadValue.offset} len=${payloadValue.data.size}B total=${payloadValue.totalSize}",
+                )
                 val result = assembler.receive(payloadValue)
+                Logs.i(
+                    TAG,
+                    "FileAssembler result: event=${result.event} name='${result.fileName}' " +
+                        "received=${result.received}/${result.total} final=${result.finalPath}",
+                )
                 if (result.event == FileEvent.COMPLETED && result.finalPath != null) {
                     addHistoryEntry(
                         HistoryEntry(
@@ -398,6 +487,10 @@ class Store private constructor(context: Context) {
                             fileSize = result.total,
                             filePath = result.finalPath,
                         ),
+                    )
+                    Logs.i(
+                        TAG,
+                        "incoming file completed: '${result.fileName}' ${result.total}B -> ${result.finalPath}",
                     )
                 }
                 ReceiveSummary(
@@ -417,13 +510,44 @@ class Store private constructor(context: Context) {
      */
     @Synchronized
     fun completeOutgoingSession(session: OutgoingSession?) {
-        if (session == null || !session.advanceOnDelivered) return
-        if (session.fileTransferId == 0L || session.fileChunkLength <= 0) return
-        val file = getOutgoingFile() ?: return
-        if (file.transferId != session.fileTransferId) return
-        if (file.sentOffset != session.fileOffsetBefore) return
+        if (session == null) {
+            Logs.d(TAG, "completeOutgoingSession: no session")
+            return
+        }
+        if (!session.advanceOnDelivered) {
+            Logs.i(TAG, "completeOutgoingSession: advance disabled (ack rewind), skip")
+            return
+        }
+        if (session.fileTransferId == 0L || session.fileChunkLength <= 0) {
+            Logs.d(TAG, "completeOutgoingSession: no outgoing file chunk in this session")
+            return
+        }
+        val file = getOutgoingFile()
+        if (file == null) {
+            Logs.w(TAG, "completeOutgoingSession: outgoing file missing, skip")
+            return
+        }
+        if (file.transferId != session.fileTransferId) {
+            Logs.w(
+                TAG,
+                "completeOutgoingSession: transferId changed (session=${session.fileTransferId} current=${file.transferId}), skip",
+            )
+            return
+        }
+        if (file.sentOffset != session.fileOffsetBefore) {
+            Logs.w(
+                TAG,
+                "completeOutgoingSession: offset changed (session base=${session.fileOffsetBefore} current=${file.sentOffset}), skip",
+            )
+            return
+        }
         val next = (session.fileOffsetBefore + session.fileChunkLength)
             .coerceAtMost(file.totalSize)
+        Logs.i(
+            TAG,
+            "outgoing file '${file.name}' advance: ${file.sentOffset} -> $next / ${file.totalSize} " +
+                "(chunk=${session.fileChunkLength}B, completed=${next >= file.totalSize})",
+        )
         saveOutgoingFile(file.copy(sentOffset = next))
     }
 
@@ -452,7 +576,12 @@ class Store private constructor(context: Context) {
                 }
                 if (read == length) buffer else null
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Logs.e(
+                TAG,
+                "readUriRange failed uri=$uriString offset=$offset length=$length",
+                e,
+            )
             null
         }
     }

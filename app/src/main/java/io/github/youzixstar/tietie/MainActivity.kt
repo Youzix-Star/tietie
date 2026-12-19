@@ -6,10 +6,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.nfc.tech.IsoDep
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.provider.OpenableColumns
@@ -25,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
+import io.github.youzixstar.tietie.protocol.Apdus
 import io.github.youzixstar.tietie.protocol.FileEvent
 import io.github.youzixstar.tietie.protocol.FileNames
 import io.github.youzixstar.tietie.protocol.Initiator
@@ -44,6 +48,10 @@ import java.util.Locale
  * acknowledgements.
  */
 class MainActivity : ComponentActivity() {
+
+    private companion object {
+        const val TAG = "APP"
+    }
 
     private lateinit var store: Store
     private var nfcAdapter: NfcAdapter? = null
@@ -73,9 +81,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Logs.init(File(filesDir, "logs"))
+        logEnvironment("onCreate")
         store = Store.get(this)
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         initialOutboxText = store.getOutbox()
+        Logs.i(
+            TAG,
+            "onCreate initialOutbox=${initialOutboxText.toByteArray(Charsets.UTF_8).size}B " +
+                "mode=${store.getOutboxMode()} outgoing=${store.getOutgoingFile()} incoming=${store.getIncomingFile()} " +
+                "history=${store.getHistory().size} savedState=${savedInstanceState != null}",
+        )
         refreshFromStore()
 
         setContent {
@@ -89,6 +105,7 @@ class MainActivity : ComponentActivity() {
                 onClearOutgoingFile = { store.clearOutgoingFile() },
                 onRestartOutgoingFile = { store.restartOutgoingFile() },
                 onClearHistory = {
+                    Logs.i(TAG, "user action: clear history")
                     store.clearHistory()
                     setStatus("记录已清空", StatusTone.NEUTRAL)
                     refreshFromStore()
@@ -107,6 +124,11 @@ class MainActivity : ComponentActivity() {
             .registerOnSharedPreferenceChangeListener(prefsListener)
         refreshFromStore()
         val busy = synchronized(readerLock) { exchanging }
+        Logs.i(
+            TAG,
+            "onResume readerActive=$readerActive exchanging=$busy " +
+                "nfc=${nfcAdapter?.let { "present enabled=${it.isEnabled}" } ?: "absent"}",
+        )
         if (readerActive) {
             setStatus("贴到对方手机背面", StatusTone.ACCENT)
         } else if (busy) {
@@ -118,6 +140,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        Logs.i(TAG, "onPause readerActive=$readerActive exchanging=$exchanging")
         super.onPause()
         getSharedPreferences(Store.PREFS_NAME, Context.MODE_PRIVATE)
             .unregisterOnSharedPreferenceChangeListener(prefsListener)
@@ -128,8 +151,70 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        Logs.i(TAG, "onDestroy")
         disableReaderMode()
         super.onDestroy()
+    }
+
+    /** Logs device, build and NFC/HCE configuration once per Activity creation. */
+    private fun logEnvironment(event: String) {
+        Logs.i(TAG, "===== TieTie v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) $event =====")
+        Logs.i(
+            TAG,
+            "device=${Build.MANUFACTURER}/${Build.MODEL} device=${Build.DEVICE} hardware=${Build.HARDWARE} " +
+                "android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT} " +
+                "abi=${Build.SUPPORTED_ABIS.joinToString(",")}",
+        )
+        val pm = packageManager
+        val features = listOf(
+            "nfc" to PackageManager.FEATURE_NFC,
+            "nfc.hce" to PackageManager.FEATURE_NFC_HOST_CARD_EMULATION,
+            "nfc.hce.nfcf" to PackageManager.FEATURE_NFC_HOST_CARD_EMULATION_NFCF,
+        ).joinToString(" ") { (label, feature) ->
+            "$label=${pm.hasSystemFeature(feature)}"
+        }
+        Logs.i(TAG, "features: $features")
+        val adapter = NfcAdapter.getDefaultAdapter(this)
+        if (adapter == null) {
+            Logs.w(TAG, "NfcAdapter is null (no NFC hardware)")
+        } else {
+            val secureSupported = runCatching { adapter.isSecureNfcSupported }.getOrDefault(false)
+            val secureEnabled = runCatching { adapter.isSecureNfcEnabled }.getOrDefault(false)
+            Logs.i(
+                TAG,
+                "NfcAdapter: enabled=${adapter.isEnabled} secureNfcSupported=$secureSupported " +
+                    "secureNfcEnabled=$secureEnabled",
+            )
+        }
+        val defaultPayment = Settings.Secure.getString(
+            contentResolver,
+            "nfc_payment_default_component",
+        )
+        Logs.i(TAG, "NFC default payment component=$defaultPayment")
+        try {
+            val component = ComponentName(this, NfcCardService::class.java)
+            val setting = when (pm.getComponentEnabledSetting(component)) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> "ENABLED"
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED -> "DISABLED"
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER -> "DISABLED_USER"
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED -> "DISABLED_UNTIL_USED"
+                else -> "DEFAULT"
+            }
+            val resolved = pm.resolveService(
+                android.content.Intent("android.nfc.cardemulation.action.HOST_APDU_SERVICE")
+                    .setComponent(component),
+                0,
+            )
+            Logs.i(
+                TAG,
+                "HCE service ${component.flattenToShortString()} setting=$setting " +
+                    "resolved=${resolved != null}",
+            )
+        } catch (e: RuntimeException) {
+            Logs.e(TAG, "failed to inspect HCE service registration", e)
+        }
+        val logFile = Logs.currentFile()
+        Logs.i(TAG, "logFile=${logFile?.absolutePath} existingBytes=${Logs.totalBytes()}")
     }
 
     // ------------------------------------------------------------------ state helpers
@@ -200,17 +285,22 @@ class MainActivity : ComponentActivity() {
 
     private fun startReading() {
         val adapter = nfcAdapter
+        Logs.i(TAG, "startReading requested adapter=${adapter != null} enabled=${adapter?.isEnabled}")
         if (adapter == null) {
             setStatus("这台手机没有 NFC", StatusTone.DANGER)
             return
         }
         if (!adapter.isEnabled) {
+            Logs.w(TAG, "startReading aborted: NFC is disabled")
             setStatus("NFC 未开启", StatusTone.ACCENT)
             openNfcSettings()
             return
         }
         synchronized(readerLock) {
-            if (readerActive || exchanging) return
+            if (readerActive || exchanging) {
+                Logs.w(TAG, "startReading ignored: readerActive=$readerActive exchanging=$exchanging")
+                return
+            }
             readerActive = true
         }
         updateRuntime()
@@ -218,15 +308,19 @@ class MainActivity : ComponentActivity() {
         keepScreenOn(true)
         hideKeyboard()
         try {
+            val flags = NfcAdapter.FLAG_READER_NFC_A or
+                NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK or
+                NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS
+            Logs.i(TAG, "enableReaderMode flags=0x${Integer.toHexString(flags)} (NFC_A|SKIP_NDEF_CHECK|NO_PLATFORM_SOUNDS)")
             adapter.enableReaderMode(
                 this,
                 { tag -> onTagDiscovered(tag) },
-                NfcAdapter.FLAG_READER_NFC_A or
-                    NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK or
-                    NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS,
+                flags,
                 null,
             )
-        } catch (_: RuntimeException) {
+            Logs.i(TAG, "reader mode enabled")
+        } catch (e: RuntimeException) {
+            Logs.e(TAG, "enableReaderMode failed", e)
             synchronized(readerLock) { readerActive = false }
             keepScreenOn(false)
             updateRuntime()
@@ -239,6 +333,7 @@ class MainActivity : ComponentActivity() {
             if (exchanging) return
             readerActive = false
         }
+        Logs.i(TAG, "reader cancelled by user")
         disableReaderMode()
         keepScreenOn(false)
         updateRuntime()
@@ -248,47 +343,95 @@ class MainActivity : ComponentActivity() {
     /** Called on the NFC callback thread when a tag is discovered. */
     private fun onTagDiscovered(tag: Tag) {
         synchronized(readerLock) {
-            if (!readerActive || exchanging) return
+            if (!readerActive || exchanging) {
+                Logs.w(TAG, "onTagDiscovered ignored: readerActive=$readerActive exchanging=$exchanging")
+                return
+            }
             exchanging = true
         }
         updateRuntime()
         setStatus("正在交换…", StatusTone.ACCENT)
+        Logs.i(
+            TAG,
+            "onTagDiscovered id=${Apdus.hex(tag.id)} techs=${tag.techList?.joinToString(",")} " +
+                "tag=$tag",
+        )
 
         val session = try {
             store.beginOutgoingSession()
-        } catch (_: RuntimeException) {
+        } catch (e: RuntimeException) {
+            Logs.e(TAG, "beginOutgoingSession failed in onTagDiscovered", e)
             finishReading("读取本地内容失败", null, null)
             return
         }
+        Logs.i(
+            TAG,
+            "tap session ready payload=${session.bytes.size}B readFailed=${session.readFailed} " +
+                Logs.envelopeSummary(session.bytes),
+        )
 
         Thread({
+            val startedNs = System.nanoTime()
             var error: String? = null
             var summary: ReceiveSummary? = null
             var isoDep: IsoDep? = null
             try {
                 val iso = IsoDep.get(tag) ?: throw IOException("tag has no IsoDep technology")
                 isoDep = iso
+                Logs.i(
+                    TAG,
+                    "IsoDep acquired historicalBytes=${Apdus.hex(iso.historicalBytes)} " +
+                        "hiLayerResponse=${Apdus.hex(iso.hiLayerResponse)} maxTransceive=${iso.maxTransceiveLength}",
+                )
+                val connectStart = System.nanoTime()
                 iso.connect()
                 iso.setTimeout(5000)
+                Logs.i(
+                    TAG,
+                    "IsoDep connected in ${(System.nanoTime() - connectStart) / 1_000_000}ms; timeout=${iso.timeout}ms",
+                )
                 val received = Initiator { command -> iso.transceive(command) }.exchange(session.bytes)
+                Logs.i(
+                    TAG,
+                    "exchange returned ${received.size}B ${Logs.envelopeSummary(received)}",
+                )
                 summary = store.receiveFromPeer(session, received)
+                Logs.i(
+                    TAG,
+                    "receiveFromPeer summary: legacy=${summary.legacy} text=${summary.textReceived}(${summary.textBytes}B) " +
+                        "fileEvent=${summary.fileEvent} file=${summary.fileName} ${summary.fileReceived}/${summary.fileTotal}",
+                )
                 store.completeOutgoingSession(session)
+                Logs.i(TAG, "tap exchange success in ${(System.nanoTime() - startedNs) / 1_000_000}ms")
             } catch (e: ProtocolException) {
                 error = protocolErrorMessage(e.sw)
-            } catch (_: IOException) {
+                Logs.w(
+                    TAG,
+                    "tap failed with ProtocolException sw=${String.format(Locale.US, "%04X", e.sw)}: ${e.message}",
+                    e,
+                )
+            } catch (e: IOException) {
                 error = "连接中断，贴紧重试"
-            } catch (_: RuntimeException) {
+                Logs.e(TAG, "tap failed with IOException: ${e.javaClass.simpleName}: ${e.message}", e)
+            } catch (e: RuntimeException) {
                 error = "读取失败，重贴一次"
+                Logs.e(TAG, "tap failed with RuntimeException: ${e.javaClass.simpleName}: ${e.message}", e)
             } finally {
                 try {
                     isoDep?.close()
-                } catch (_: IOException) {
-                    // The tag is already gone; nothing useful to do.
+                    Logs.d(TAG, "IsoDep closed")
+                } catch (e: IOException) {
+                    Logs.w(TAG, "IsoDep close failed", e)
                 }
             }
 
             val finalError = error
             val finalSummary = summary
+            Logs.i(
+                TAG,
+                "exchange thread finishing after ${(System.nanoTime() - startedNs) / 1_000_000}ms " +
+                    "error=${finalError ?: "none"} summary=${finalSummary != null}",
+            )
             postUi { finishReading(finalError, finalSummary, session) }
         }, "tietie-nfc-exchange").start()
     }
@@ -299,6 +442,11 @@ class MainActivity : ComponentActivity() {
         summary: ReceiveSummary?,
         session: OutgoingSession?,
     ) {
+        Logs.i(
+            TAG,
+            "finishReading error=${error ?: "none"} summary=$summary " +
+                "outgoingFile=${store.getOutgoingFile()} incomingFile=${store.getIncomingFile()}",
+        )
         synchronized(readerLock) {
             readerActive = false
             exchanging = false
@@ -376,6 +524,7 @@ class MainActivity : ComponentActivity() {
         Protocol.SW_TOO_LARGE -> "内容超出对方上限"
         Protocol.SW_BAD_CRC, Protocol.SW_BAD_LENGTH,
         Protocol.SW_BAD_SEQUENCE, Protocol.SW_BAD_STATE -> "交换中断，贴紧重试"
+        0x6A82 -> "对方未响应贴贴（6A82）"
         else -> "交换失败（SW=" + String.format(Locale.US, "%04X", sw) + "）"
     }
 
@@ -402,12 +551,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openNfcSettings() {
+        Logs.i(TAG, "opening NFC settings")
         try {
             startActivity(Intent(Settings.ACTION_NFC_SETTINGS))
-        } catch (_: ActivityNotFoundException) {
+        } catch (e: ActivityNotFoundException) {
+            Logs.w(TAG, "ACTION_NFC_SETTINGS not available, trying wireless settings", e)
             try {
                 startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
-            } catch (_: ActivityNotFoundException) {
+            } catch (e2: ActivityNotFoundException) {
+                Logs.e(TAG, "no NFC settings activity available", e2)
                 Toast.makeText(this, "请到系统设置里打开 NFC", Toast.LENGTH_SHORT).show()
             }
         }
@@ -416,30 +568,41 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------------ file pick / open / share
 
     private fun handlePickedFile(uri: Uri) {
+        Logs.i(TAG, "file picked uri=$uri")
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (_: SecurityException) {
+        } catch (e: SecurityException) {
             // Some providers do not offer persistable grants; the current session still works.
+            Logs.w(TAG, "persistable uri permission not granted (continuing)", e)
         }
         val meta = queryFileMeta(uri)
+        Logs.i(TAG, "picked file meta=$meta")
         if (meta == null) {
+            Logs.e(TAG, "file pick failed: cannot read metadata for $uri")
             setStatus("无法读取该文件", StatusTone.DANGER)
             return
         }
         var size = meta.second
-        if (size < 0L) size = countStreamBytes(uri)
+        if (size < 0L) {
+            size = countStreamBytes(uri)
+            Logs.i(TAG, "picked file size missing in metadata; counted=$size")
+        }
         if (size <= 0L) {
+            Logs.e(TAG, "file pick rejected: empty/unknown size=$size name=${meta.first}")
             setStatus("不能发送空文件", StatusTone.DANGER)
             return
         }
         if (size > Store.MAX_FILE_SIZE) {
+            Logs.e(TAG, "file pick rejected: size=$size exceeds ${Store.MAX_FILE_SIZE}")
             setStatus("文件超过 ${formatBytes(Store.MAX_FILE_SIZE)}", StatusTone.DANGER)
             return
         }
         val safeName = FileNames.sanitize(meta.first)
+        Logs.i(TAG, "file pick accepted: rawName='${meta.first}' safeName='$safeName' size=$size")
         try {
             store.setOutgoingFile(uri.toString(), safeName, size)
-        } catch (_: RuntimeException) {
+        } catch (e: RuntimeException) {
+            Logs.e(TAG, "setOutgoingFile failed", e)
             setStatus("保存文件失败", StatusTone.DANGER)
             return
         }
@@ -466,7 +629,8 @@ class MainActivity : ComponentActivity() {
                 }
                 (name ?: "file") to size
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Logs.e(TAG, "queryFileMeta failed uri=$uri", e)
             null
         }
     }
@@ -484,7 +648,8 @@ class MainActivity : ComponentActivity() {
                 }
                 total
             } ?: -1L
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Logs.e(TAG, "countStreamBytes failed uri=$uri", e)
             -1L
         }
     }
@@ -500,14 +665,17 @@ class MainActivity : ComponentActivity() {
                     .getMimeTypeFromExtension(file.extension.lowercase(Locale.US))
                 ?: "*/*"
             uri to mime
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Logs.e(TAG, "resolveReceivedUri failed path=${entry.filePath}", e)
             null
         }
     }
 
     private fun openReceivedFile(entry: HistoryEntry) {
+        Logs.i(TAG, "open received file name='${entry.fileName}' path=${entry.filePath}")
         val resolved = resolveReceivedUri(entry)
         if (resolved == null) {
+            Logs.w(TAG, "open failed: received file missing name='${entry.fileName}' path=${entry.filePath}")
             setStatus("文件已不存在", StatusTone.DANGER)
             return
         }
@@ -517,14 +685,17 @@ class MainActivity : ComponentActivity() {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {
             startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
+        } catch (e: ActivityNotFoundException) {
+            Logs.e(TAG, "no activity to open file mime=$mime", e)
             setStatus("没有可打开该文件的应用", StatusTone.NEUTRAL)
         }
     }
 
     private fun shareReceivedFile(entry: HistoryEntry) {
+        Logs.i(TAG, "share received file name='${entry.fileName}' path=${entry.filePath}")
         val resolved = resolveReceivedUri(entry)
         if (resolved == null) {
+            Logs.w(TAG, "share failed: received file missing name='${entry.fileName}'")
             setStatus("文件已不存在", StatusTone.DANGER)
             return
         }
@@ -535,15 +706,20 @@ class MainActivity : ComponentActivity() {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {
             startActivity(Intent.createChooser(intent, "分享文件"))
-        } catch (_: ActivityNotFoundException) {
+        } catch (e: ActivityNotFoundException) {
+            Logs.e(TAG, "no activity to share file mime=$mime", e)
             setStatus("没有可分享的应用", StatusTone.NEUTRAL)
         }
     }
 
     private fun copyText(text: String) {
         val manager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        if (manager == null) return
+        if (manager == null) {
+            Logs.w(TAG, "copyText failed: clipboard service unavailable")
+            return
+        }
         manager.setPrimaryClip(ClipData.newPlainText("贴贴", text))
+        Logs.i(TAG, "copied text to clipboard (${text.toByteArray(Charsets.UTF_8).size}B)")
         Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show()
     }
 }

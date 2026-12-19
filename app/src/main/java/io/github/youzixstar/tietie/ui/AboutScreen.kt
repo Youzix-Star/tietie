@@ -74,6 +74,7 @@ internal fun AboutScreen(
     pageBackdrop: Backdrop?,
     onClose: () -> Unit,
     onOpenLicenses: () -> Unit,
+    onOpenLogs: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val context = LocalContext.current
@@ -176,6 +177,11 @@ internal fun AboutScreen(
                             title = "开源许可",
                             summary = "使用的开源项目与许可证",
                             onClick = onOpenLicenses,
+                        )
+                        BasicComponent(
+                            title = "诊断日志",
+                            summary = "查看 NFC 与传输过程记录",
+                            onClick = onOpenLogs,
                         )
                     }
                 }

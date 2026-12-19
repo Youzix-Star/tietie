@@ -89,6 +89,19 @@ object Apdus {
         return out
     }
 
+    /** Uppercase hex string of [bytes] without separators ("" for empty input). */
+    fun hex(bytes: ByteArray): String {
+        if (bytes.isEmpty()) return ""
+        val digits = "0123456789ABCDEF"
+        val out = CharArray(bytes.size * 2)
+        for (i in bytes.indices) {
+            val value = bytes[i].toInt() and 0xFF
+            out[i * 2] = digits[value ushr 4]
+            out[i * 2 + 1] = digits[value and 0x0F]
+        }
+        return String(out)
+    }
+
     /** Decoded command header and data. */
     data class ParsedCommand(
         val cla: Int,

@@ -1,6 +1,8 @@
 package io.github.youzixstar.tietie.protocol
 
+import io.github.youzixstar.tietie.Logs
 import java.util.Arrays
+import java.util.Locale
 
 /**
  * Card side of TieTie Link v1: a pure state machine driven by command APDUs.
@@ -27,6 +29,8 @@ class CardSession(
     private enum class State { IDLE, RECEIVING, SERVING, FAILED }
 
     private val outgoing: ByteArray = outgoingPayload.copyOf()
+    private val outgoingCrc: Int = Protocol.crc32(outgoing)
+    private val outgoingChunks: Int = Protocol.chunkCount(outgoing.size)
 
     private var state = State.IDLE
     private var incomingLength = 0
@@ -40,7 +44,12 @@ class CardSession(
         require(outgoing.size <= Protocol.MAX_PAYLOAD) {
             "outgoing payload exceeds ${Protocol.MAX_PAYLOAD} bytes"
         }
-        pulled = BooleanArray(Protocol.chunkCount(outgoing.size))
+        pulled = BooleanArray(outgoingChunks)
+        Logs.i(
+            TAG,
+            "session created outgoing=${outgoing.size}B crc=${crcHex(outgoingCrc)} " +
+                "chunks=$outgoingChunks",
+        )
     }
 
     /**
@@ -53,8 +62,9 @@ class CardSession(
     fun process(commandApdu: ByteArray): ByteArray {
         val command = try {
             Apdus.parse(commandApdu)
-        } catch (_: IllegalArgumentException) {
-            return Protocol.statusWord(Protocol.SW_GENERIC)
+        } catch (e: IllegalArgumentException) {
+            Logs.w(TAG, "malformed command APDU (${commandApdu.size}B): ${e.message}")
+            return respond(Protocol.SW_GENERIC)
         }
 
         if (command.cla == Apdus.SELECT_CLA && command.ins == Apdus.SELECT_INS) {
@@ -62,17 +72,28 @@ class CardSession(
                 command.p2 == Apdus.SELECT_P2 &&
                 Arrays.equals(command.data, Protocol.AID)
             ) {
+                Logs.i(TAG, "SELECT AID=${Apdus.hex(command.data)} -> reset session (accept)")
                 reset()
-                return Protocol.statusWord(Protocol.SW_OK)
+                return respond(Protocol.SW_OK)
             }
-            return Protocol.statusWord(Protocol.SW_UNSUPPORTED)
+            Logs.w(
+                TAG,
+                "SELECT rejected: p1=${command.p1.toHexByte()} p2=${command.p2.toHexByte()} " +
+                    "aid=${Apdus.hex(command.data)}",
+            )
+            return respond(Protocol.SW_UNSUPPORTED)
         }
 
         if (state == State.FAILED) {
-            return Protocol.statusWord(Protocol.SW_BAD_STATE)
+            Logs.w(TAG, "reject command in FAILED state: ins=${command.ins.toHexByte()}")
+            return respond(Protocol.SW_BAD_STATE)
         }
         if (command.cla != Protocol.CLA_PROPRIETARY) {
-            return Protocol.statusWord(Protocol.SW_UNSUPPORTED)
+            Logs.w(
+                TAG,
+                "reject unsupported CLA=${command.cla.toHexByte()} ins=${command.ins.toHexByte()}",
+            )
+            return respond(Protocol.SW_UNSUPPORTED)
         }
 
         return when (command.ins) {
@@ -81,7 +102,10 @@ class CardSession(
             Protocol.INS_END -> onEnd(command)
             Protocol.INS_PULL -> onPull(command)
             Protocol.INS_BYE -> onBye(command)
-            else -> Protocol.statusWord(Protocol.SW_UNSUPPORTED)
+            else -> {
+                Logs.w(TAG, "unknown INS=${command.ins.toHexByte()}")
+                respond(Protocol.SW_UNSUPPORTED)
+            }
         }
     }
 
@@ -92,18 +116,22 @@ class CardSession(
         incoming = null
         incomingReceived = 0
         nextSequence = 0
-        pulled = BooleanArray(Protocol.chunkCount(outgoing.size))
+        pulled = BooleanArray(outgoingChunks)
+        Logs.d(TAG, "state=IDLE incoming=null pulled=0/$outgoingChunks")
     }
 
     private fun onBegin(command: Apdus.ParsedCommand): ByteArray {
         if (state != State.IDLE) {
+            Logs.w(TAG, "BEGIN rejected: state=$state expected IDLE")
             return status(Protocol.SW_BAD_STATE)
         }
         if (command.data.size != 8) {
+            Logs.w(TAG, "BEGIN rejected: data=${command.data.size}B expected 8B")
             return status(Protocol.SW_BAD_LENGTH)
         }
         val length = Protocol.getUInt32(command.data, 0)
         if (length > Protocol.MAX_PAYLOAD) {
+            Logs.w(TAG, "BEGIN rejected: remote length=$length > ${Protocol.MAX_PAYLOAD}")
             return status(Protocol.SW_TOO_LARGE)
         }
         incomingLength = length.toInt()
@@ -111,90 +139,158 @@ class CardSession(
         incoming = ByteArray(incomingLength)
         incomingReceived = 0
         nextSequence = 0
-        pulled = BooleanArray(Protocol.chunkCount(outgoing.size))
+        pulled = BooleanArray(outgoingChunks)
         state = State.RECEIVING
+        Logs.i(
+            TAG,
+            "BEGIN accepted remote=${incomingLength}B crc=${crcHex(incomingCrc)} " +
+                "replyOutgoing=${outgoing.size}B crc=${crcHex(outgoingCrc)} state=RECEIVING",
+        )
 
         val metadata = ByteArray(8)
         Protocol.putUInt32(metadata, 0, outgoing.size.toLong())
-        Protocol.putUInt32(metadata, 4, Protocol.crc32(outgoing).toLong() and 0xFFFFFFFFL)
+        Protocol.putUInt32(metadata, 4, outgoingCrc.toLong() and 0xFFFFFFFFL)
         return Apdus.withSw(metadata, Protocol.SW_OK)
     }
 
     private fun onData(command: Apdus.ParsedCommand): ByteArray {
         if (state != State.RECEIVING) {
+            Logs.w(TAG, "DATA rejected: state=$state expected RECEIVING")
             return status(Protocol.SW_BAD_STATE)
         }
         val sequence = sequenceOf(command)
         if (sequence != nextSequence) {
+            Logs.w(TAG, "DATA rejected: seq=$sequence expected=$nextSequence")
             return status(Protocol.SW_BAD_SEQUENCE)
         }
         val length = command.data.size
         if (length == 0 || length > Protocol.CHUNK_SIZE) {
+            Logs.w(TAG, "DATA seq=$sequence rejected: bad length=$length")
             return status(Protocol.SW_BAD_LENGTH)
         }
         if (incomingReceived + length > incomingLength) {
+            Logs.w(
+                TAG,
+                "DATA seq=$sequence rejected: overflow received=$incomingReceived " +
+                    "len=$length total=$incomingLength",
+            )
             return status(Protocol.SW_BAD_LENGTH)
         }
         System.arraycopy(command.data, 0, incoming, incomingReceived, length)
         incomingReceived += length
         nextSequence++
+        Logs.d(
+            TAG,
+            "DATA seq=$sequence len=$length crc=${crcHex(Protocol.crc32(command.data))} " +
+                "received=$incomingReceived/$incomingLength",
+        )
         return status(Protocol.SW_OK)
     }
 
     private fun onEnd(command: Apdus.ParsedCommand): ByteArray {
         if (state != State.RECEIVING) {
+            Logs.w(TAG, "END rejected: state=$state expected RECEIVING")
             return status(Protocol.SW_BAD_STATE)
         }
         if (command.data.isNotEmpty()) {
+            Logs.w(TAG, "END rejected: unexpected data ${command.data.size}B")
             return status(Protocol.SW_BAD_LENGTH)
         }
         if (incomingReceived != incomingLength) {
             state = State.FAILED
+            Logs.w(
+                TAG,
+                "END rejected: received=$incomingReceived expected=$incomingLength -> state=FAILED",
+            )
             return status(Protocol.SW_BAD_LENGTH)
         }
         val received = incoming ?: ByteArray(0)
-        if (Protocol.crc32(received) != incomingCrc) {
+        val actualCrc = Protocol.crc32(received)
+        if (actualCrc != incomingCrc) {
             state = State.FAILED
+            Logs.w(
+                TAG,
+                "END rejected: crc=${crcHex(actualCrc)} expected=${crcHex(incomingCrc)} -> state=FAILED",
+            )
             return status(Protocol.SW_BAD_CRC)
         }
 
         incoming = null
         state = State.SERVING
-        listener?.onReceived(received)
+        Logs.i(TAG, "END accepted: received=${received.size}B crc=${crcHex(actualCrc)} state=SERVING")
+        try {
+            listener?.onReceived(received)
+        } catch (e: RuntimeException) {
+            Logs.e(TAG, "onReceived listener failed", e)
+        }
         return status(Protocol.SW_OK)
     }
 
     private fun onPull(command: Apdus.ParsedCommand): ByteArray {
         if (state != State.SERVING) {
+            Logs.w(TAG, "PULL rejected: state=$state expected SERVING")
             return status(Protocol.SW_BAD_STATE)
         }
         val sequence = sequenceOf(command)
         if (sequence >= pulled.size) {
+            Logs.w(TAG, "PULL rejected: seq=$sequence out of range chunks=${pulled.size}")
             return status(Protocol.SW_BAD_SEQUENCE)
         }
         val offset = sequence * Protocol.CHUNK_SIZE
         val length = minOf(Protocol.CHUNK_SIZE, outgoing.size - offset)
         pulled[sequence] = true
-        return Apdus.withSw(outgoing.copyOfRange(offset, offset + length), Protocol.SW_OK)
+        val chunk = outgoing.copyOfRange(offset, offset + length)
+        Logs.d(
+            TAG,
+            "PULL seq=$sequence off=$offset len=$length crc=${crcHex(Protocol.crc32(chunk))} " +
+                "pulled=${pulled.count { it }}/${pulled.size}",
+        )
+        return Apdus.withSw(chunk, Protocol.SW_OK)
     }
 
     private fun onBye(command: Apdus.ParsedCommand): ByteArray {
         if (state != State.SERVING) {
+            Logs.w(TAG, "BYE rejected: state=$state expected SERVING")
             return status(Protocol.SW_BAD_STATE)
         }
         if (command.data.isNotEmpty()) {
+            Logs.w(TAG, "BYE rejected: unexpected data ${command.data.size}B")
             return status(Protocol.SW_BAD_LENGTH)
         }
         if (pulled.any { !it }) {
+            Logs.w(
+                TAG,
+                "BYE rejected: pulled=${pulled.count { it }}/${pulled.size} (not all chunks pulled)",
+            )
             return status(Protocol.SW_BAD_STATE)
         }
         state = State.IDLE
-        listener?.onDelivered()
+        Logs.i(TAG, "BYE accepted: outgoing=${outgoing.size}B delivered onDelivered")
+        try {
+            listener?.onDelivered()
+        } catch (e: RuntimeException) {
+            Logs.e(TAG, "onDelivered listener failed", e)
+        }
         return status(Protocol.SW_OK)
     }
 
     private fun sequenceOf(command: Apdus.ParsedCommand): Int =
         ((command.p1 and 0xFF) shl 8) or (command.p2 and 0xFF)
 
-    private fun status(sw: Int): ByteArray = Protocol.statusWord(sw)
+    private fun status(sw: Int): ByteArray {
+        Logs.d(TAG, "status=${sw.toHexWord()} state=$state")
+        return Protocol.statusWord(sw)
+    }
+
+    private fun respond(sw: Int): ByteArray = status(sw)
+
+    private fun Int.toHexByte(): String = String.format(Locale.US, "%02X", this and 0xFF)
+
+    private fun Int.toHexWord(): String = String.format(Locale.US, "%04X", this and 0xFFFF)
+
+    private fun crcHex(value: Int): String = String.format(Locale.US, "%08X", value)
+
+    private companion object {
+        const val TAG = "HCE-SESSION"
+    }
 }
