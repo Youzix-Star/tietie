@@ -28,6 +28,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.youzixstar.tietie.BuildConfig
+import io.github.youzixstar.tietie.UpdateChecker
+import io.github.youzixstar.tietie.UpdateInfo
 import io.github.youzixstar.tietie.ui.effect.BgEffectBackground
 import io.github.youzixstar.tietie.ui.egg.EggController
 import io.github.youzixstar.tietie.ui.egg.EggOverlay
@@ -49,10 +52,12 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -62,6 +67,7 @@ import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import kotlinx.coroutines.launch
 
 /**
  * 关于页：从「一中帮」移植的关于页（Hero 滚动淡出、OS3 动态效果背景、
@@ -83,6 +89,11 @@ internal fun AboutScreen(
     val egg = remember { EggController() }
     val aboutBackdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var manualUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    var upToDate by remember { mutableStateOf(false) }
+    var updateError by remember { mutableStateOf<String?>(null) }
 
     var headerHeight by remember { mutableStateOf(190.dp) }
     val scrollProgress by remember {
@@ -165,12 +176,25 @@ internal fun AboutScreen(
                         )
                         BasicComponent(
                             title = "检查更新",
-                            summary = "在 GitHub 查看最新版本",
+                            summary = if (checkingUpdate) "正在检查…" else "自动检测 GitHub Release",
                             onClick = {
-                                openUrl(
-                                    context,
-                                    "https://github.com/Youzix-Star/tietie/releases/latest",
-                                )
+                                if (!checkingUpdate) {
+                                    checkingUpdate = true
+                                    scope.launch {
+                                        UpdateChecker.checkResult()
+                                            .onSuccess { info ->
+                                                if (info != null) {
+                                                    manualUpdate = info
+                                                } else {
+                                                    upToDate = true
+                                                }
+                                            }
+                                            .onFailure {
+                                                updateError = it.message ?: "检查更新失败"
+                                            }
+                                        checkingUpdate = false
+                                    }
+                                }
                             },
                         )
                         BasicComponent(
@@ -286,6 +310,46 @@ internal fun AboutScreen(
         )
 
         EggOverlay(egg)
+    }
+
+    manualUpdate?.let { info ->
+        UpdateDialog(
+            info = info,
+            backdrop = pageBackdrop,
+            onDismiss = { manualUpdate = null },
+        )
+    }
+    if (upToDate) {
+        GlassDialog(
+            show = true,
+            onDismissRequest = { upToDate = false },
+            backdrop = pageBackdrop,
+            title = "检查更新",
+            summary = "已是最新版本 v${BuildConfig.VERSION_NAME}",
+            onDismissFinished = { upToDate = false },
+        ) {
+            TextButton(
+                text = "好",
+                onClick = { upToDate = false },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+    updateError?.let { message ->
+        GlassDialog(
+            show = true,
+            onDismissRequest = { updateError = null },
+            backdrop = pageBackdrop,
+            title = "检查更新失败",
+            summary = message,
+            onDismissFinished = { updateError = null },
+        ) {
+            TextButton(
+                text = "好",
+                onClick = { updateError = null },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 

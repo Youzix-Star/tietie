@@ -100,6 +100,8 @@ import io.github.youzixstar.tietie.HistoryEntry
 import io.github.youzixstar.tietie.HistoryKind
 import io.github.youzixstar.tietie.NfcIssue
 import io.github.youzixstar.tietie.OutboxMode
+import io.github.youzixstar.tietie.UpdateChecker
+import io.github.youzixstar.tietie.UpdateInfo
 import io.github.youzixstar.tietie.OutgoingFile
 import io.github.youzixstar.tietie.R
 import io.github.youzixstar.tietie.StatusTone
@@ -159,6 +161,10 @@ fun TieTieApp(
         val colors = MiuixTheme.colorScheme
         val backStack = rememberNavBackStack<TieTieRoute>(TieTieRoute.Main)
         val activity = LocalContext.current as? Activity
+        var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+        LaunchedEffect(Unit) {
+            updateInfo = UpdateChecker.check()
+        }
         val cornerRadius = rememberNavSystemCornerRadius()
         val navEffects = remember(colors.surface, cornerRadius) {
             NavDisplayEffects(
@@ -239,6 +245,14 @@ fun TieTieApp(
                     )
                 }
             }
+        }
+
+        updateInfo?.let { info ->
+            UpdateDialog(
+                info = info,
+                backdrop = pageBackdrop,
+                onDismiss = { updateInfo = null },
+            )
         }
     }
 }
