@@ -191,13 +191,19 @@ fun TieTieApp(
             )
         }
 
+        val menuAnchor = rememberGlassPopupAnchor()
+        var showSettingsMenu by remember { mutableStateOf(false) }
+        var showCustomChunkDialog by remember { mutableStateOf(false) }
+
         // 根 Scaffold 只负责承载对话框（GlassDialog 会提升到根宿主），
-        // 页面内容在 layerBackdrop 内，对话框采样 pageBackdrop 时不会自采样。
+        // 页面内容在 layerBackdrop 内；菜单放在 layerBackdrop 之外，
+        // 否则玻璃表面会采样到自身，只剩阴影。
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) {
+          Box(modifier = Modifier.fillMaxSize()) {
             NavDisplay(
                 backStack = backStack,
                 modifier = Modifier
@@ -229,9 +235,8 @@ fun TieTieApp(
                         onOpenNfcSettings = onOpenNfcSettings,
                         onShowNfcHelp = onShowNfcHelp,
                         onDismissNfcHelp = onDismissNfcHelp,
-                        onOpenAbout = { backStack.add(TieTieRoute.About) },
-                        onChunkKbChange = onChunkKbChange,
-                        onAutoUpdateChange = onAutoUpdateChange,
+                        menuAnchor = menuAnchor,
+                        onToggleSettingsMenu = { showSettingsMenu = !showSettingsMenu },
                     )
                 }
                 entry<TieTieRoute.About> {
@@ -261,6 +266,80 @@ fun TieTieApp(
                     )
                 }
             }
+
+            val chunkPresets = listOf(4, 8, 16, 32)
+            val isPreset = state.chunkKb in chunkPresets
+            GlassIconDropdownMenu(
+                show = showSettingsMenu,
+                onDismissRequest = { showSettingsMenu = false },
+                anchor = menuAnchor,
+                anchorContent = {
+                    Icon(
+                        imageVector = MiuixIcons.Symbol.More.toImageVector(),
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        tint = colors.onSurface,
+                    )
+                },
+                entries = listOf(
+                    DropdownEntry(
+                        items = listOf(
+                            DropdownItem(
+                                text = "单次传输大小",
+                                summary = "${state.chunkKb} KB / 次",
+                                children = chunkPresets.map { kb ->
+                                    DropdownItem(
+                                        text = "$kb KB",
+                                        selected = state.chunkKb == kb,
+                                        onClick = { onChunkKbChange(kb) },
+                                    )
+                                } + listOf(
+                                    DropdownItem(
+                                        text = "自定义…",
+                                        selected = !isPreset,
+                                        onClick = { showCustomChunkDialog = true },
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                    DropdownEntry(
+                        items = listOf(
+                            DropdownItem(
+                                text = "自动检查更新",
+                                selected = state.autoUpdate,
+                                onClick = { onAutoUpdateChange(!state.autoUpdate) },
+                            ),
+                        ),
+                    ),
+                    DropdownEntry(
+                        items = listOf(
+                            DropdownItem(
+                                text = "关于",
+                                summary = "v${BuildConfig.VERSION_NAME}",
+                                onClick = {
+                                    showSettingsMenu = false
+                                    backStack.add(TieTieRoute.About)
+                                },
+                            ),
+                        ),
+                    ),
+                ),
+                backdrop = pageBackdrop,
+            )
+
+            if (showCustomChunkDialog) {
+                CustomChunkDialog(
+                    currentKb = state.chunkKb,
+                    backdrop = pageBackdrop,
+                    onDismiss = { showCustomChunkDialog = false },
+                    onConfirm = { kb ->
+                        showCustomChunkDialog = false
+                        onChunkKbChange(kb)
+                    },
+                )
+            }
+          }
         }
 
         updateInfo?.let { info ->
@@ -293,9 +372,8 @@ private fun TieTieMainScreen(
     onOpenNfcSettings: () -> Unit,
     onShowNfcHelp: () -> Unit,
     onDismissNfcHelp: () -> Unit,
-    onOpenAbout: () -> Unit,
-    onChunkKbChange: (Int) -> Unit,
-    onAutoUpdateChange: (Boolean) -> Unit,
+    menuAnchor: GlassPopupAnchor,
+    onToggleSettingsMenu: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val contentBackdrop = rememberLayerBackdrop()
@@ -311,9 +389,6 @@ private fun TieTieMainScreen(
     val haptic = LocalHapticFeedback.current
 
     var showClearDialog by remember { mutableStateOf(false) }
-    var showSettingsMenu by remember { mutableStateOf(false) }
-    var showCustomChunkDialog by remember { mutableStateOf(false) }
-    val menuAnchor = rememberGlassPopupAnchor()
     var outboxText by rememberSaveable { mutableStateOf(initialOutboxText) }
     val outboxBytes = remember(outboxText) { Utf8.byteLength(outboxText) }
 
@@ -350,7 +425,7 @@ private fun TieTieMainScreen(
                     GlassIconButton(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showSettingsMenu = !showSettingsMenu
+                            onToggleSettingsMenu()
                         },
                         modifier = Modifier.glassPopupAnchor(
                             anchor = menuAnchor,
@@ -456,78 +531,6 @@ private fun TieTieMainScreen(
         }
     }
 
-        val chunkPresets = listOf(4, 8, 16, 32)
-        val isPreset = state.chunkKb in chunkPresets
-        GlassIconDropdownMenu(
-            show = showSettingsMenu,
-            onDismissRequest = { showSettingsMenu = false },
-            anchor = menuAnchor,
-            anchorContent = {
-                Icon(
-                    imageVector = MiuixIcons.Symbol.More.toImageVector(),
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                    tint = colors.onSurface,
-                )
-            },
-            entries = listOf(
-                DropdownEntry(
-                    items = listOf(
-                        DropdownItem(
-                            text = "单次传输大小",
-                            summary = "${state.chunkKb} KB / 次",
-                            children = chunkPresets.map { kb ->
-                                DropdownItem(
-                                    text = "$kb KB",
-                                    selected = state.chunkKb == kb,
-                                    onClick = { onChunkKbChange(kb) },
-                                )
-                            } + listOf(
-                                DropdownItem(
-                                    text = "自定义…",
-                                    selected = !isPreset,
-                                    onClick = { showCustomChunkDialog = true },
-                                ),
-                            ),
-                        ),
-                    ),
-                ),
-                DropdownEntry(
-                    items = listOf(
-                        DropdownItem(
-                            text = "自动检查更新",
-                            selected = state.autoUpdate,
-                            onClick = { onAutoUpdateChange(!state.autoUpdate) },
-                        ),
-                    ),
-                ),
-                DropdownEntry(
-                    items = listOf(
-                        DropdownItem(
-                            text = "关于",
-                            summary = "v${BuildConfig.VERSION_NAME}",
-                            onClick = {
-                                showSettingsMenu = false
-                                onOpenAbout()
-                            },
-                        ),
-                    ),
-                ),
-            ),
-            backdrop = pageBackdrop,
-        )
-
-        if (showCustomChunkDialog) {
-            CustomChunkDialog(
-                currentKb = state.chunkKb,
-                backdrop = pageBackdrop,
-                onDismiss = { showCustomChunkDialog = false },
-                onConfirm = { kb ->
-                    showCustomChunkDialog = false
-                    onChunkKbChange(kb)
-                },
-            )
-        }
     }
 }
 
