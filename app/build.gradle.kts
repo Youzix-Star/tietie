@@ -21,8 +21,8 @@ android {
         // Miuix blur/glass requires API 33+ (see miuix-blur AndroidManifest).
         minSdk = 33
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.4.3"
+        versionCode = 11
+        versionName = "0.4.4"
     }
 
     compileOptions {

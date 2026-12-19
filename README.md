@@ -14,9 +14,11 @@ built on Host Card Emulation (HCE) and NFC reader mode: no network, no
 Bluetooth, no server. The UI is built with Kotlin, Jetpack Compose and Miuix
 (OS4 glass style).
 
-## 当前版本：v0.4.3
+## 当前版本：v0.4.4
 
-v0.4.3 修复部分机型（尤其是小米 HyperOS）贴卡一直返回 `6A82` / 对方无任何 HCE 日志的问题：应用在前台时会动态注册贴贴 AID 并把 `NfcCardService` 设为前台优先的 HCE 服务，同时在日志中记录系统返回的 AID 路由、选择模式、钱包角色和设置结果。若仍提示 `6A82`，请把对方手机的 NFC 设置中“安全模块位置 / 默认钱包”切到「使用 HCE 钱包」或「本应用」，并关闭“贴贴分享”。
+v0.4.4 确认并说明真机日志里的 `6A82` / `NfcA+MifareClassic` 失败原因：对方手机的默认钱包、安全元件或系统门禁卡占用了 NFC 卡模拟，贴贴的 HCE 服务没有收到命令（对方日志里不会出现 `NfcCardService` 的 APDU 记录）。此版本会在首次遇到这两类失败时弹出原因与两家系统的设置路径，状态栏保留「解决方法」入口和「打开 NFC 设置」按钮；传输结束后读卡模式会延后 2 秒再释放，避免手机还贴在一起时被系统 NFC 抢走标签弹出系统选择框。启动日志还会列出设备上声明的 HCE 服务，便于确认是哪个钱包占用了路由。
+
+v0.4.3 尝试通过前台动态注册 AID、设置 `setPreferredService` 与记录路由诊断来兼容 HyperOS：真机日志显示这些调用都成功（`preferredSet=true`、`dynamicAfter=F0544945544945`），但系统仍未把 AID 交给贴贴，最终确认需要对方关闭系统钱包/门禁卡对 NFC 卡模拟的占用，见下文「贴贴失败时」。
 
 v0.4.2 修复贴卡后“读取失败，重贴一次”：Android 17（SDK 37）把
 `IsoDep.getHiLayerResponse()` 标成了非空，但真机仍可能返回 null，日志里直接读取时被
@@ -91,6 +93,16 @@ Android 从 9 开始弃用 Android Beam，从 10 开始彻底移除。系统不�
   或「分享」。
 - 如果失败或超时：移开、重新贴；等待中可点「取消」退出。锁屏、把 App 切到后台、
   关闭 NFC 都会导致失败。
+
+### 贴贴失败时（`6A82` / 只暴露门禁卡）
+
+如果点「去贴」后读卡方收到 `6A82`、对方日志里完全没有 `NfcCardService` 的 APDU 记录，或者读卡方只看到 `NfcA + MifareClassic`，说明对方手机不是贴贴的 HCE 在应答，而是系统钱包 / 安全元件 / 门禁卡占用了 NFC 卡模拟。贴贴无法绕过系统级路由，请让对方手机临时调整（设置完重新点「去贴」）：
+
+- **小米 / Redmi（澎湃OS）**：设置 → 连接与共享（或“更多连接”）→ NFC →「安全元件位置 / 默认钱包」→ 选「使用 HCE 钱包」；如果钱包里开了公交卡或门禁卡，先停用默认卡。注意这会影响对方用系统钱包刷公交/门禁，用完可切回。
+- **一加 / OPPO（ColorOS 16/17）**：设置 → 设备互联 → NFC → 触碰付款，把默认付款应用从「钱包 / 门禁卡」切走；在一加/OPPO 钱包中取消门禁卡的默认卡，或双击电源键切回普通模式。
+- **两边都检查**：Android 17 的「触碰分享 / Tap to Share」可在 设置 → Google → 快速分享 中关闭；它也会抢占 NFC。保持贴贴在前台、屏幕解锁，贴紧后等 1–2 秒。
+
+贴贴界面会在失败时自动说明原因；也可以点状态栏右侧「解决方法」再次查看，并直接跳到 NFC 设置。
 
 ## 功能与限制
 
@@ -195,12 +207,12 @@ JVM 单测用假传输把 `Initiator` 与 `CardSession` 回环起来，覆盖协
 
 ### 发版（打 tag → Release）
 
-1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.4.2` → `0.4.3`，同时把 `versionCode` 加一），提交到 `main`。
+1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.4.3` → `0.4.4`，同时把 `versionCode` 加一），提交到 `main`。
 2. 打 tag 并推送：
 
    ```bash
-   git tag -a v0.4.3 -m "贴贴 v0.4.3"
-   git push origin v0.4.3
+   git tag -a v0.4.4 -m "贴贴 v0.4.4"
+   git push origin v0.4.4
    ```
 
 3. 推送 `v*` tag 会触发 `Build` 工作流：`build` 通过后，`release` job 下载 `tietie-release` artifact，把它重命名为 `tietie-<tag>.apk`，生成 `tietie-<tag>.apk.sha256`，再用 `gh release create` 生成带自动发行说明的 Release。

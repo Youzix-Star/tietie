@@ -16,6 +16,7 @@ import android.nfc.cardemulation.CardEmulation
 import android.nfc.tech.IsoDep
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -61,6 +62,14 @@ class MainActivity : ComponentActivity() {
 
     /** Guards [readerActive] and [exchanging] across UI and NFC threads. */
     private val readerLock = Any()
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** Delayed reader-mode teardown, cancelled when user starts/cancels immediately. */
+    private var pendingReaderOff: Runnable? = null
+
+    /** Show the system-setting guide at most once per failure kind per launch. */
+    private val shownNfcHelp = HashSet<NfcIssue>()
 
     @Volatile
     private var readerActive = false
@@ -116,6 +125,12 @@ class MainActivity : ComponentActivity() {
                 onShareFile = { entry -> shareReceivedFile(entry) },
                 onCopyText = { text -> copyText(text) },
                 onOpenNfcSettings = { openNfcSettings() },
+                onShowNfcHelp = {
+                    postUi { uiState = uiState.copy(showNfcHelp = true) }
+                },
+                onDismissNfcHelp = {
+                    postUi { uiState = uiState.copy(showNfcHelp = false) }
+                },
             )
         }
     }
@@ -325,6 +340,21 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             Logs.e(TAG, "failed to inspect HCE service registration", e)
         }
+        try {
+            val hceServices = pm.queryIntentServices(
+                Intent("android.nfc.cardemulation.action.HOST_APDU_SERVICE"),
+                PackageManager.ResolveInfoFlags.of(0),
+            ).mapNotNull { it.serviceInfo }
+            Logs.i(
+                TAG,
+                "HCE services declared: count=${hceServices.size} " +
+                    hceServices.take(12).joinToString("; ") {
+                        "${it.packageName}/${it.name} exported=${it.exported} enabled=${it.enabled}"
+                    },
+            )
+        } catch (e: Exception) {
+            Logs.e(TAG, "failed to list HCE services", e)
+        }
         val logFile = Logs.currentFile()
         Logs.i(TAG, "logFile=${logFile?.absolutePath} existingBytes=${Logs.totalBytes()}")
     }
@@ -408,6 +438,7 @@ class MainActivity : ComponentActivity() {
             openNfcSettings()
             return
         }
+        cancelPendingReaderOff()
         synchronized(readerLock) {
             if (readerActive || exchanging) {
                 Logs.w(TAG, "startReading ignored: readerActive=$readerActive exchanging=$exchanging")
@@ -415,6 +446,7 @@ class MainActivity : ComponentActivity() {
             }
             readerActive = true
         }
+        uiState = uiState.copy(nfcIssue = null, showNfcHelp = false)
         updateRuntime()
         setStatus("贴到对方手机背面", StatusTone.ACCENT)
         keepScreenOn(true)
@@ -473,7 +505,7 @@ class MainActivity : ComponentActivity() {
             store.beginOutgoingSession()
         } catch (e: RuntimeException) {
             Logs.e(TAG, "beginOutgoingSession failed in onTagDiscovered", e)
-            finishReading("读取本地内容失败", null, null)
+            postUi { finishReading("读取本地内容失败", null, null) }
             return
         }
         Logs.i(
@@ -486,6 +518,7 @@ class MainActivity : ComponentActivity() {
             val startedNs = System.nanoTime()
             var error: String? = null
             var summary: ReceiveSummary? = null
+            var issue: NfcIssue? = null
             var isoDep: IsoDep? = null
             try {
                 val iso = IsoDep.get(tag) ?: throw IOException("tag has no IsoDep technology")
@@ -521,6 +554,7 @@ class MainActivity : ComponentActivity() {
                 store.completeOutgoingSession(session)
                 Logs.i(TAG, "tap exchange success in ${(System.nanoTime() - startedNs) / 1_000_000}ms")
             } catch (e: ProtocolException) {
+                if (e.sw == 0x6A82) issue = NfcIssue.PEER_WALLET_6A82
                 error = protocolErrorMessage(e.sw)
                 Logs.w(
                     TAG,
@@ -528,7 +562,12 @@ class MainActivity : ComponentActivity() {
                     e,
                 )
             } catch (e: IOException) {
-                error = "连接中断，贴紧重试"
+                if (e.message?.contains("no IsoDep technology") == true) {
+                    issue = NfcIssue.PEER_MIFARE_NO_ISODEP
+                    error = "对方是门禁卡模式（无 ISO-DEP）"
+                } else {
+                    error = "连接中断，贴紧重试"
+                }
                 Logs.e(TAG, "tap failed with IOException: ${e.javaClass.simpleName}: ${e.message}", e)
             } catch (e: RuntimeException) {
                 error = "读取失败，重贴一次"
@@ -544,12 +583,13 @@ class MainActivity : ComponentActivity() {
 
             val finalError = error
             val finalSummary = summary
+            val finalIssue = issue
             Logs.i(
                 TAG,
                 "exchange thread finishing after ${(System.nanoTime() - startedNs) / 1_000_000}ms " +
-                    "error=${finalError ?: "none"} summary=${finalSummary != null}",
+                    "error=${finalError ?: "none"} issue=${finalIssue ?: "none"} summary=${finalSummary != null}",
             )
-            postUi { finishReading(finalError, finalSummary, session) }
+            postUi { finishReading(finalError, finalSummary, session, finalIssue) }
         }, "tietie-nfc-exchange").start()
     }
 
@@ -558,25 +598,37 @@ class MainActivity : ComponentActivity() {
         error: String?,
         summary: ReceiveSummary?,
         session: OutgoingSession?,
+        issue: NfcIssue? = null,
     ) {
         Logs.i(
             TAG,
-            "finishReading error=${error ?: "none"} summary=$summary " +
+            "finishReading error=${error ?: "none"} issue=${issue ?: "none"} summary=$summary " +
                 "outgoingFile=${store.getOutgoingFile()} incomingFile=${store.getIncomingFile()}",
         )
         synchronized(readerLock) {
             readerActive = false
             exchanging = false
         }
-        disableReaderMode()
+        // Keep reader mode alive for a moment after finishing: both phones are
+        // usually still touching, and releasing reader mode right away lets the
+        // system NFC dispatcher grab the peer's wallet tag and pop up its dialog.
+        scheduleDisableReaderMode()
         keepScreenOn(false)
         if (error != null) {
-            setStatus(error, StatusTone.DANGER)
+            val firstTime = issue != null && shownNfcHelp.add(issue)
+            uiState = uiState.copy(
+                statusText = error,
+                statusTone = StatusTone.DANGER,
+                nfcIssue = issue,
+                showNfcHelp = uiState.showNfcHelp || firstTime,
+            )
         } else {
             val readFailed = session?.readFailed == true
-            setStatus(
-                buildSuccessMessage(summary, readFailed),
-                if (readFailed) StatusTone.DANGER else StatusTone.ACCENT,
+            uiState = uiState.copy(
+                statusText = buildSuccessMessage(summary, readFailed),
+                statusTone = if (readFailed) StatusTone.DANGER else StatusTone.ACCENT,
+                nfcIssue = null,
+                showNfcHelp = false,
             )
         }
         refreshFromStore()
@@ -645,7 +697,29 @@ class MainActivity : ComponentActivity() {
         else -> "交换失败（SW=" + String.format(Locale.US, "%04X", sw) + "）"
     }
 
+    private fun scheduleDisableReaderMode(delayMs: Long = 2000L) {
+        cancelPendingReaderOff()
+        val runnable = Runnable {
+            pendingReaderOff = null
+            disableReaderModeNow()
+            Logs.i(TAG, "reader mode released after grace period")
+        }
+        pendingReaderOff = runnable
+        mainHandler.postDelayed(runnable, delayMs)
+        Logs.i(TAG, "reader mode grace period ${delayMs}ms before release")
+    }
+
+    private fun cancelPendingReaderOff() {
+        pendingReaderOff?.let { mainHandler.removeCallbacks(it) }
+        pendingReaderOff = null
+    }
+
     private fun disableReaderMode() {
+        cancelPendingReaderOff()
+        disableReaderModeNow()
+    }
+
+    private fun disableReaderModeNow() {
         val adapter = nfcAdapter ?: return
         try {
             adapter.disableReaderMode(this)

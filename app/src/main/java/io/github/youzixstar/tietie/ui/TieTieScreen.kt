@@ -98,6 +98,7 @@ import java.io.File
 import io.github.youzixstar.tietie.BuildConfig
 import io.github.youzixstar.tietie.HistoryEntry
 import io.github.youzixstar.tietie.HistoryKind
+import io.github.youzixstar.tietie.NfcIssue
 import io.github.youzixstar.tietie.OutboxMode
 import io.github.youzixstar.tietie.OutgoingFile
 import io.github.youzixstar.tietie.R
@@ -148,6 +149,8 @@ fun TieTieApp(
     onShareFile: (HistoryEntry) -> Unit,
     onCopyText: (String) -> Unit,
     onOpenNfcSettings: () -> Unit,
+    onShowNfcHelp: () -> Unit,
+    onDismissNfcHelp: () -> Unit,
 ) {
     TieTieTheme {
         val isDark = isSystemInDarkTheme()
@@ -204,6 +207,8 @@ fun TieTieApp(
                         onShareFile = onShareFile,
                         onCopyText = onCopyText,
                         onOpenNfcSettings = onOpenNfcSettings,
+                        onShowNfcHelp = onShowNfcHelp,
+                        onDismissNfcHelp = onDismissNfcHelp,
                         onOpenAbout = { backStack.add(TieTieRoute.About) },
                     )
                 }
@@ -256,6 +261,8 @@ private fun TieTieMainScreen(
     onShareFile: (HistoryEntry) -> Unit,
     onCopyText: (String) -> Unit,
     onOpenNfcSettings: () -> Unit,
+    onShowNfcHelp: () -> Unit,
+    onDismissNfcHelp: () -> Unit,
     onOpenAbout: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -355,6 +362,16 @@ private fun TieTieMainScreen(
                 onClearHistory()
             },
         )
+        NfcHelpDialog(
+            show = state.showNfcHelp,
+            issue = state.nfcIssue,
+            backdrop = pageBackdrop,
+            onDismiss = onDismissNfcHelp,
+            onOpenNfcSettings = {
+                onDismissNfcHelp()
+                onOpenNfcSettings()
+            },
+        )
 
         Box(
             modifier = Modifier
@@ -388,6 +405,7 @@ private fun TieTieMainScreen(
                     onShareFile = onShareFile,
                     onCopyText = onCopyText,
                     onOpenNfcSettings = onOpenNfcSettings,
+                    onShowNfcHelp = onShowNfcHelp,
                 )
             }
         }
@@ -412,6 +430,7 @@ private fun TiePage(
     onShareFile: (HistoryEntry) -> Unit,
     onCopyText: (String) -> Unit,
     onOpenNfcSettings: () -> Unit,
+    onShowNfcHelp: () -> Unit,
 ) {
     LazyColumn(
         state = listState,
@@ -428,7 +447,11 @@ private fun TiePage(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "status") {
-            StatusCard(state = state, onOpenNfcSettings = onOpenNfcSettings)
+            StatusCard(
+                state = state,
+                onOpenNfcSettings = onOpenNfcSettings,
+                onShowNfcHelp = onShowNfcHelp,
+            )
         }
         val incoming = state.incomingFile
         if (incoming != null && !incoming.completed) {
@@ -499,7 +522,11 @@ private fun TieTieBackground(isDark: Boolean) {
 }
 
 @Composable
-private fun StatusCard(state: TieTieUiState, onOpenNfcSettings: () -> Unit) {
+private fun StatusCard(
+    state: TieTieUiState,
+    onOpenNfcSettings: () -> Unit,
+    onShowNfcHelp: () -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     val dotColor by animateColorAsState(
         targetValue = when (state.statusTone) {
@@ -537,6 +564,13 @@ private fun StatusCard(state: TieTieUiState, onOpenNfcSettings: () -> Unit) {
             if (state.hasNfc && !state.nfcEnabled && !state.scanning) {
                 Spacer(Modifier.width(6.dp))
                 TextAction(text = "去设置", onClick = onOpenNfcSettings)
+            } else if (state.nfcIssue != null && !state.scanning) {
+                Spacer(Modifier.width(6.dp))
+                TextAction(
+                    text = "解决方法",
+                    onClick = onShowNfcHelp,
+                    color = colors.error,
+                )
             }
         }
     }
@@ -1062,6 +1096,72 @@ private fun TapActionBar(
                     }
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun NfcHelpDialog(
+    show: Boolean,
+    issue: NfcIssue?,
+    backdrop: Backdrop?,
+    onDismiss: () -> Unit,
+    onOpenNfcSettings: () -> Unit,
+) {
+    if (issue == null) return
+    val colors = MiuixTheme.colorScheme
+    GlassDialog(
+        show = show,
+        onDismissRequest = onDismiss,
+        backdrop = backdrop,
+        title = "对方手机没有响应贴贴",
+        summary = when (issue) {
+            NfcIssue.PEER_WALLET_6A82 ->
+                "对方系统返回 6A82：SELECT 被对方的默认钱包 / 安全元件接走了，贴贴的 HCE 服务没有收到命令（对方日志也不会有 APDU 记录）。"
+            NfcIssue.PEER_MIFARE_NO_ISODEP ->
+                "对方只暴露了 NfcA + MifareClassic，没有 ISO-DEP：对方的系统钱包正在模拟门禁卡，贴贴的 HCE 被盖住了。"
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "请让对方手机按系统调整：",
+                style = MiuixTheme.textStyles.subtitle,
+                color = colors.onSurface,
+            )
+            Text(
+                text = "小米 / Redmi（澎湃OS）：设置 → 连接与共享 → NFC →【安全元件位置 / 默认钱包】改为「使用 HCE 钱包」；如开了公交卡 / 门禁卡，先在钱包里停用默认卡。",
+                style = MiuixTheme.textStyles.body2,
+                color = colors.onSurfaceVariantSummary,
+            )
+            Text(
+                text = "一加 / OPPO（ColorOS）：设置 → 设备互联 → NFC → 触碰付款，把默认应用从「钱包 / 门禁卡」切走；并在钱包里取消门禁卡默认卡（双击电源键可切卡）。",
+                style = MiuixTheme.textStyles.body2,
+                color = colors.onSurfaceVariantSummary,
+            )
+            Text(
+                text = "如果系统有「触碰分享 / Tap to Share」，可在 设置 → Google → 快速分享 中关闭，它也会抢占 NFC。设置完保持贴贴在前台，重新点「去贴」再贴紧。",
+                style = MiuixTheme.textStyles.body2,
+                color = colors.onSurfaceVariantSummary,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GlassDialogButton(
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(text = "知道了", style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
+                onClick = onOpenNfcSettings,
+                modifier = Modifier.weight(1f),
+                role = GlassDialogButtonRole.Primary,
+            ) {
+                Text(text = "打开 NFC 设置", style = MiuixTheme.textStyles.button)
+            }
         }
     }
 }
