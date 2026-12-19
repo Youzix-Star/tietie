@@ -1,5 +1,6 @@
 package io.github.youzixstar.tietie.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -44,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -125,157 +127,224 @@ fun TieTieApp(
     onOpenNfcSettings: () -> Unit,
 ) {
     TieTieTheme {
-        val colors = MiuixTheme.colorScheme
         val isDark = isSystemInDarkTheme()
         val glassStyle = remember(isDark) { GlassDefaults.style(isDark) }
-        val contentBackdrop = rememberLayerBackdrop()
         val pageBackdrop = rememberLayerBackdrop()
-        val scrollBehavior = MiuixScrollBehavior()
-        val textListState = rememberLazyListState()
-        val fileListState = rememberLazyListState()
-        val pagerState = rememberPagerState(
-            initialPage = if (state.outboxMode == OutboxMode.FILE) 1 else 0,
-            pageCount = { 2 },
-        )
-        val scope = rememberCoroutineScope()
-        val focusManager = LocalFocusManager.current
-        val haptic = LocalHapticFeedback.current
+        val saveableState = rememberSaveableStateHolder()
+        var route by rememberSaveable { mutableStateOf("main") }
 
-        var showClearDialog by remember { mutableStateOf(false) }
-        var showAboutDialog by remember { mutableStateOf(false) }
-        var outboxText by rememberSaveable { mutableStateOf(initialOutboxText) }
-        val outboxBytes = remember(outboxText) { Utf8.byteLength(outboxText) }
-
-        val canScrollBackward by remember(pagerState, textListState, fileListState, scrollBehavior) {
-            derivedStateOf {
-                val active = if (pagerState.currentPage == 0) textListState else fileListState
-                active.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f
-            }
+        BackHandler(enabled = route != "main") {
+            route = if (route == "licenses") "about" else "main"
         }
 
-        // 滑动停稳后才把当前页写回 Store，避免拖动中途频繁落盘。
-        LaunchedEffect(pagerState) {
-            snapshotFlow { pagerState.settledPage }.collect { page ->
-                onModeSelected(if (page == 1) OutboxMode.FILE else OutboxMode.TEXT)
-                if (page == 1) focusManager.clearFocus()
-            }
-        }
-
-        // 外层 Scaffold 只作为根宿主承载对话框，保证对话框绘制在页面的
-        // layerBackdrop 之外；否则玻璃底板会采样到自己所在的录制层而失效。
+        // 根 Scaffold 只负责承载对话框（GlassDialog 会提升到根宿主），
+        // 页面内容在 layerBackdrop 内，对话框采样 pageBackdrop 时不会自采样。
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) {
-            Scaffold(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .layerBackdrop(pageBackdrop),
-                containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                topBar = {
-                    GlassTopAppBar(
-                        title = "贴贴",
-                        isContentScrolled = canScrollBackward,
-                        expandable = true,
-                        progressiveBlur = true,
-                        backdrop = contentBackdrop,
-                        scrollBehavior = scrollBehavior,
-                        style = glassStyle,
-                        actions = {
-                            GlassIconButton(onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                showAboutDialog = true
-                            }) {
-                                Icon(
-                                    imageVector = MiuixIcons.Symbol.Info.toImageVector(),
-                                    contentDescription = "关于贴贴",
-                                    modifier = Modifier.size(24.dp),
-                                    tint = colors.onSurface,
-                                )
-                            }
-                        },
-                        bottomContent = {
-                            GlassSegmentedTabRow(
-                                tabs = listOf("文字", "文件"),
-                                selectedIndex = pagerState.currentPage,
-                                onSelect = { index ->
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (index == 1) focusManager.clearFocus()
-                                    scope.launch { pagerState.animateScrollToPage(index) }
-                                    onModeSelected(if (index == 1) OutboxMode.FILE else OutboxMode.TEXT)
-                                },
-                                backdrop = contentBackdrop,
-                                style = glassStyle,
-                                modifier = Modifier
-                                    .padding(horizontal = 24.dp)
-                                    .padding(top = 2.dp, bottom = 12.dp),
-                            )
-                        },
-                    )
-                },
-                bottomBar = {
-                    TapActionBar(
-                        scanning = state.scanning,
-                        exchanging = state.exchanging,
-                        enabled = state.hasNfc,
-                        style = glassStyle,
-                        backdrop = contentBackdrop,
-                        onTap = onTapAction,
-                    )
-                },
-            ) { innerPadding ->
-                ClearHistoryDialog(
-                    show = showClearDialog,
-                    backdrop = pageBackdrop,
-                    onDismiss = { showClearDialog = false },
-                    onConfirm = {
-                        showClearDialog = false
-                        onClearHistory()
-                    },
-                )
-                AboutDialog(
-                    show = showAboutDialog,
-                    backdrop = pageBackdrop,
-                    onDismiss = { showAboutDialog = false },
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .layerBackdrop(contentBackdrop),
-                ) {
-                    TieTieBackground(isDark = isDark)
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
-                    ) { page ->
-                        val mode = if (page == 1) OutboxMode.FILE else OutboxMode.TEXT
-                        TiePage(
-                            mode = mode,
+            ) {
+                when (route) {
+                    "about" -> saveableState.SaveableStateProvider("about") {
+                        AboutScreen(
+                            isDark = isDark,
+                            glassStyle = glassStyle,
+                            pageBackdrop = pageBackdrop,
+                            onClose = { route = "main" },
+                            onOpenLicenses = { route = "licenses" },
+                        )
+                    }
+                    "licenses" -> saveableState.SaveableStateProvider("licenses") {
+                        LicenseScreen(
+                            isDark = isDark,
+                            glassStyle = glassStyle,
+                            pageBackdrop = pageBackdrop,
+                            onClose = { route = "about" },
+                        )
+                    }
+                    else -> saveableState.SaveableStateProvider("main") {
+                        TieTieMainScreen(
                             state = state,
-                            listState = if (page == 0) textListState else fileListState,
-                            scrollBehavior = scrollBehavior,
-                            innerPadding = innerPadding,
-                            outboxText = outboxText,
-                            outboxBytes = outboxBytes,
-                            onTextChange = { raw ->
-                                val limited = Utf8.truncate(raw, Store.MAX_TEXT_BYTES)
-                                outboxText = limited
-                                onOutboxTextChange(limited)
-                            },
+                            initialOutboxText = initialOutboxText,
+                            isDark = isDark,
+                            glassStyle = glassStyle,
+                            pageBackdrop = pageBackdrop,
+                            onOutboxTextChange = onOutboxTextChange,
+                            onModeSelected = onModeSelected,
+                            onTapAction = onTapAction,
                             onPickFile = onPickFile,
                             onClearOutgoingFile = onClearOutgoingFile,
                             onRestartOutgoingFile = onRestartOutgoingFile,
-                            onShowClearDialog = { showClearDialog = true },
+                            onClearHistory = onClearHistory,
                             onOpenFile = onOpenFile,
                             onShareFile = onShareFile,
                             onCopyText = onCopyText,
                             onOpenNfcSettings = onOpenNfcSettings,
+                            onOpenAbout = { route = "about" },
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TieTieMainScreen(
+    state: TieTieUiState,
+    initialOutboxText: String,
+    isDark: Boolean,
+    glassStyle: GlassStyle,
+    pageBackdrop: Backdrop,
+    onOutboxTextChange: (String) -> Unit,
+    onModeSelected: (OutboxMode) -> Unit,
+    onTapAction: () -> Unit,
+    onPickFile: () -> Unit,
+    onClearOutgoingFile: () -> Unit,
+    onRestartOutgoingFile: () -> Unit,
+    onClearHistory: () -> Unit,
+    onOpenFile: (HistoryEntry) -> Unit,
+    onShareFile: (HistoryEntry) -> Unit,
+    onCopyText: (String) -> Unit,
+    onOpenNfcSettings: () -> Unit,
+    onOpenAbout: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val contentBackdrop = rememberLayerBackdrop()
+    val scrollBehavior = MiuixScrollBehavior()
+    val textListState = rememberLazyListState()
+    val fileListState = rememberLazyListState()
+    val pagerState = rememberPagerState(
+        initialPage = if (state.outboxMode == OutboxMode.FILE) 1 else 0,
+        pageCount = { 2 },
+    )
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val haptic = LocalHapticFeedback.current
+
+    var showClearDialog by remember { mutableStateOf(false) }
+    var outboxText by rememberSaveable { mutableStateOf(initialOutboxText) }
+    val outboxBytes = remember(outboxText) { Utf8.byteLength(outboxText) }
+
+    val canScrollBackward by remember(pagerState, textListState, fileListState, scrollBehavior) {
+        derivedStateOf {
+            val active = if (pagerState.currentPage == 0) textListState else fileListState
+            active.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f
+        }
+    }
+
+    // 滑动停稳后才把当前页写回 Store，避免拖动中途频繁落盘。
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            onModeSelected(if (page == 1) OutboxMode.FILE else OutboxMode.TEXT)
+            if (page == 1) focusManager.clearFocus()
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            GlassTopAppBar(
+                title = "贴贴",
+                isContentScrolled = canScrollBackward,
+                expandable = true,
+                progressiveBlur = true,
+                backdrop = contentBackdrop,
+                scrollBehavior = scrollBehavior,
+                style = glassStyle,
+                actions = {
+                    GlassIconButton(onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenAbout()
+                    }) {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Info.toImageVector(),
+                            contentDescription = "关于贴贴",
+                            modifier = Modifier.size(24.dp),
+                            tint = colors.onSurface,
+                        )
+                    }
+                },
+                bottomContent = {
+                    GlassSegmentedTabRow(
+                        tabs = listOf("文字", "文件"),
+                        selectedIndex = pagerState.currentPage,
+                        onSelect = { index ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (index == 1) focusManager.clearFocus()
+                            scope.launch { pagerState.animateScrollToPage(index) }
+                            onModeSelected(if (index == 1) OutboxMode.FILE else OutboxMode.TEXT)
+                        },
+                        backdrop = contentBackdrop,
+                        style = glassStyle,
+                        modifier = Modifier
+                            .padding(horizontal = 24.dp)
+                            .padding(top = 2.dp, bottom = 12.dp),
+                    )
+                },
+            )
+        },
+        bottomBar = {
+            TapActionBar(
+                scanning = state.scanning,
+                exchanging = state.exchanging,
+                enabled = state.hasNfc,
+                style = glassStyle,
+                backdrop = contentBackdrop,
+                onTap = onTapAction,
+            )
+        },
+    ) { innerPadding ->
+        ClearHistoryDialog(
+            show = showClearDialog,
+            backdrop = pageBackdrop,
+            onDismiss = { showClearDialog = false },
+            onConfirm = {
+                showClearDialog = false
+                onClearHistory()
+            },
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(contentBackdrop),
+        ) {
+            TieTieBackground(isDark = isDark)
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                val mode = if (page == 1) OutboxMode.FILE else OutboxMode.TEXT
+                TiePage(
+                    mode = mode,
+                    state = state,
+                    listState = if (page == 0) textListState else fileListState,
+                    scrollBehavior = scrollBehavior,
+                    innerPadding = innerPadding,
+                    outboxText = outboxText,
+                    outboxBytes = outboxBytes,
+                    onTextChange = { raw ->
+                        val limited = Utf8.truncate(raw, Store.MAX_TEXT_BYTES)
+                        outboxText = limited
+                        onOutboxTextChange(limited)
+                    },
+                    onPickFile = onPickFile,
+                    onClearOutgoingFile = onClearOutgoingFile,
+                    onRestartOutgoingFile = onRestartOutgoingFile,
+                    onShowClearDialog = { showClearDialog = true },
+                    onOpenFile = onOpenFile,
+                    onShareFile = onShareFile,
+                    onCopyText = onCopyText,
+                    onOpenNfcSettings = onOpenNfcSettings,
+                )
             }
         }
     }
@@ -982,48 +1051,6 @@ private fun ClearHistoryDialog(
             ) {
                 Text(text = "清空", style = MiuixTheme.textStyles.button)
             }
-        }
-    }
-}
-
-@Composable
-private fun AboutDialog(
-    show: Boolean,
-    backdrop: Backdrop?,
-    onDismiss: () -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    GlassDialog(
-        show = show,
-        onDismissRequest = onDismiss,
-        backdrop = backdrop,
-        title = "关于贴贴",
-        summary = "v${BuildConfig.VERSION_NAME}",
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "两台 Android 手机贴在一起，就能交换文字或文件。只使用 NFC，不需要网络和蓝牙。",
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onSurface,
-            )
-            Text(
-                text = "大文件每贴一次续传 32 KiB；收到的文件保存在应用私有目录，可在记录里打开或分享。",
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onSurface,
-            )
-            Text(
-                text = "明文传输，勿发送密码、验证码或密钥。iPhone 不支持。",
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onSurfaceSecondary,
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        GlassDialogButton(
-            onClick = onDismiss,
-            modifier = Modifier.fillMaxWidth(),
-            role = GlassDialogButtonRole.Primary,
-        ) {
-            Text(text = "知道了", style = MiuixTheme.textStyles.button)
         }
     }
 }
