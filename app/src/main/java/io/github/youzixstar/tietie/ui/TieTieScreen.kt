@@ -121,156 +121,164 @@ fun TieTieApp(
             derivedStateOf { listState.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f }
         }
 
+        // 外层 Scaffold 只作为根宿主承载对话框，保证对话框绘制在页面的
+        // layerBackdrop 之外；否则玻璃底板会采样到自己所在的录制层而失效。
         Scaffold(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(pageBackdrop),
+            modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            topBar = {
-                GlassTopAppBar(
-                    title = "贴贴",
-                    isContentScrolled = canScrollBackward.value,
-                    expandable = true,
-                    progressiveBlur = true,
-                    backdrop = contentBackdrop,
-                    scrollBehavior = scrollBehavior,
-                    style = glassStyle,
-                    actions = {
-                        GlassIconButton(onClick = { showAboutDialog = true }) {
-                            Icon(
-                                imageVector = MiuixIcons.Symbol.Info.toImageVector(),
-                                contentDescription = "关于贴贴",
-                                modifier = Modifier.size(24.dp),
-                                tint = colors.onSurface,
-                            )
-                        }
-                    },
-                    bottomContent = {
-                        GlassSegmentedTabRow(
-                            tabs = listOf("文字", "文件"),
-                            selectedIndex = if (state.outboxMode == OutboxMode.FILE) 1 else 0,
-                            onSelect = { index ->
-                                onModeSelected(if (index == 1) OutboxMode.FILE else OutboxMode.TEXT)
-                            },
-                            backdrop = contentBackdrop,
-                            style = glassStyle,
-                            modifier = Modifier
-                                .padding(horizontal = 24.dp)
-                                .padding(top = 2.dp, bottom = 12.dp),
-                        )
-                    },
-                )
-            },
-            bottomBar = {
-                TapActionBar(
-                    scanning = state.scanning,
-                    exchanging = state.exchanging,
-                    enabled = state.hasNfc,
-                    style = glassStyle,
-                    backdrop = contentBackdrop,
-                    onTap = onTapAction,
-                )
-            },
-        ) { innerPadding ->
-            ClearHistoryDialog(
-                show = showClearDialog,
-                backdrop = pageBackdrop,
-                onDismiss = { showClearDialog = false },
-                onConfirm = {
-                    showClearDialog = false
-                    onClearHistory()
-                },
-            )
-            AboutDialog(
-                show = showAboutDialog,
-                backdrop = pageBackdrop,
-                onDismiss = { showAboutDialog = false },
-            )
-
-            Box(
+        ) {
+            Scaffold(
                 modifier = Modifier
                     .fillMaxSize()
-                    .layerBackdrop(contentBackdrop),
-            ) {
-                TieTieBackground(isDark = isDark)
-                LazyColumn(
-                    state = listState,
+                    .layerBackdrop(pageBackdrop),
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                topBar = {
+                    GlassTopAppBar(
+                        title = "贴贴",
+                        isContentScrolled = canScrollBackward.value,
+                        expandable = true,
+                        progressiveBlur = true,
+                        backdrop = contentBackdrop,
+                        scrollBehavior = scrollBehavior,
+                        style = glassStyle,
+                        actions = {
+                            GlassIconButton(onClick = { showAboutDialog = true }) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.Info.toImageVector(),
+                                    contentDescription = "关于贴贴",
+                                    modifier = Modifier.size(24.dp),
+                                    tint = colors.onSurface,
+                                )
+                            }
+                        },
+                        bottomContent = {
+                            GlassSegmentedTabRow(
+                                tabs = listOf("文字", "文件"),
+                                selectedIndex = if (state.outboxMode == OutboxMode.FILE) 1 else 0,
+                                onSelect = { index ->
+                                    onModeSelected(if (index == 1) OutboxMode.FILE else OutboxMode.TEXT)
+                                },
+                                backdrop = contentBackdrop,
+                                style = glassStyle,
+                                modifier = Modifier
+                                    .padding(horizontal = 24.dp)
+                                    .padding(top = 2.dp, bottom = 12.dp),
+                            )
+                        },
+                    )
+                },
+                bottomBar = {
+                    TapActionBar(
+                        scanning = state.scanning,
+                        exchanging = state.exchanging,
+                        enabled = state.hasNfc,
+                        style = glassStyle,
+                        backdrop = contentBackdrop,
+                        onTap = onTapAction,
+                    )
+                },
+            ) { innerPadding ->
+                ClearHistoryDialog(
+                    show = showClearDialog,
+                    backdrop = pageBackdrop,
+                    onDismiss = { showClearDialog = false },
+                    onConfirm = {
+                        showClearDialog = false
+                        onClearHistory()
+                    },
+                )
+                AboutDialog(
+                    show = showAboutDialog,
+                    backdrop = pageBackdrop,
+                    onDismiss = { showAboutDialog = false },
+                )
+
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .overScrollVertical()
-                        .nestedScroll(scrollBehavior.nestedScrollConnection),
-                    contentPadding = PaddingValues(
-                        start = 20.dp,
-                        end = 20.dp,
-                        top = innerPadding.calculateTopPadding() + 8.dp,
-                        bottom = innerPadding.calculateBottomPadding() + 24.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .layerBackdrop(contentBackdrop),
                 ) {
-                    item(key = "status") {
-                        StatusCard(state = state, onOpenNfcSettings = onOpenNfcSettings)
-                    }
-                    val incoming = state.incomingFile
-                    if (incoming != null && !incoming.completed) {
-                        item(key = "incoming") {
-                            IncomingFileCard(incoming)
+                    TieTieBackground(isDark = isDark)
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .overScrollVertical()
+                            .nestedScroll(scrollBehavior.nestedScrollConnection),
+                        contentPadding = PaddingValues(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = innerPadding.calculateTopPadding() + 8.dp,
+                            bottom = innerPadding.calculateBottomPadding() + 24.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        item(key = "status") {
+                            StatusCard(state = state, onOpenNfcSettings = onOpenNfcSettings)
                         }
-                    }
-                    item(key = "outbox-header") {
-                        SectionHeader(title = "我要传出的内容")
-                    }
-                    item(key = "outbox") {
-                        OutboxCard(
-                            mode = state.outboxMode,
-                            outboxText = outboxText,
-                            outboxBytes = outboxBytes,
-                            file = state.outgoingFile,
-                            onTextChange = { raw ->
-                                val limited = Utf8.truncate(raw, Store.MAX_TEXT_BYTES)
-                                outboxText = limited
-                                onOutboxTextChange(limited)
-                            },
-                            onPickFile = onPickFile,
-                            onClearFile = onClearOutgoingFile,
-                            onRestartFile = onRestartOutgoingFile,
-                        )
-                    }
-                    item(key = "received-header") {
-                        SectionHeader(
-                            title = "最近收到",
-                            action = if (state.history.isNotEmpty()) {
-                                {
-                                    TextAction(
-                                        text = "清空",
-                                        onClick = { showClearDialog = true },
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                        )
-                    }
-                    if (state.history.isEmpty()) {
-                        item(key = "empty") {
-                            EmptyHistoryCard()
+                        val incoming = state.incomingFile
+                        if (incoming != null && !incoming.completed) {
+                            item(key = "incoming") {
+                                IncomingFileCard(incoming)
+                            }
                         }
-                    } else {
-                        itemsIndexed(
-                            items = state.history,
-                            key = { index, entry -> "$index-${entry.time}-${entry.kind.key}" },
-                        ) { index, entry ->
-                            ReceivedCard(
-                                entry = entry,
-                                isLatest = index == 0,
-                                onCopyText = onCopyText,
-                                onOpenFile = onOpenFile,
-                                onShareFile = onShareFile,
+                        item(key = "outbox-header") {
+                            SectionHeader(title = "我要传出的内容")
+                        }
+                        item(key = "outbox") {
+                            OutboxCard(
+                                mode = state.outboxMode,
+                                outboxText = outboxText,
+                                outboxBytes = outboxBytes,
+                                file = state.outgoingFile,
+                                onTextChange = { raw ->
+                                    val limited = Utf8.truncate(raw, Store.MAX_TEXT_BYTES)
+                                    outboxText = limited
+                                    onOutboxTextChange(limited)
+                                },
+                                onPickFile = onPickFile,
+                                onClearFile = onClearOutgoingFile,
+                                onRestartFile = onRestartOutgoingFile,
                             )
                         }
-                    }
-                    item(key = "footer") {
-                        FooterNote()
+                        item(key = "received-header") {
+                            SectionHeader(
+                                title = "最近收到",
+                                action = if (state.history.isNotEmpty()) {
+                                    {
+                                        TextAction(
+                                            text = "清空",
+                                            onClick = { showClearDialog = true },
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                        if (state.history.isEmpty()) {
+                            item(key = "empty") {
+                                EmptyHistoryCard()
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = state.history,
+                                key = { index, entry -> "$index-${entry.time}-${entry.kind.key}" },
+                            ) { index, entry ->
+                                ReceivedCard(
+                                    entry = entry,
+                                    isLatest = index == 0,
+                                    onCopyText = onCopyText,
+                                    onOpenFile = onOpenFile,
+                                    onShareFile = onShareFile,
+                                )
+                            }
+                        }
+                        item(key = "footer") {
+                            FooterNote()
+                        }
                     }
                 }
             }
