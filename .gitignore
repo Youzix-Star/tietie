@@ -27,5 +27,8 @@ captures/
 .DS_Store
 Thumbs.db
 
-# NOTE: keystore/ is intentionally tracked. It holds the public debug signing key
-# that gives every CI-built debug APK the same certificate (see README).
+# Signing keys live in GitHub Actions Secrets; never commit them.
+*.jks
+*.keystore
+keystore/*.jks
+keystore/*.keystore

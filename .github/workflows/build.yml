@@ -79,8 +79,45 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6.5.0
 
+      - name: Prepare private release signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TIETIE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.TIETIE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TIETIE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.TIETIE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing signing secret: $name"
+              exit 1
+            fi
+          done
+          KEYSTORE_FILE="$RUNNER_TEMP/tietie-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+          {
+            echo "TIETIE_KEYSTORE_PATH=$KEYSTORE_FILE"
+            echo "TIETIE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "TIETIE_KEY_ALIAS=$KEY_ALIAS"
+            echo "TIETIE_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       - name: Run JVM unit tests and build release + debug APKs
         run: ./gradlew testDebugUnitTest assembleRelease assembleDebug --no-daemon --stacktrace
+
+      - name: Verify release signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"
+          APKSIGNER="$SDKROOT/build-tools/37.0.0/apksigner"
+          if [ ! -x "$APKSIGNER" ]; then
+            APKSIGNER="$(find "$SDKROOT" -path '*/build-tools/*/apksigner' -type f | sort | tail -n 1)"
+          fi
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
 
       - name: Verify APK outputs
         shell: bash

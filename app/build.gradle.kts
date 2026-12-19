@@ -21,8 +21,8 @@ android {
         // Miuix blur/glass requires API 33+ (see miuix-blur AndroidManifest).
         minSdk = 33
         targetSdk = 37
-        versionCode = 22
-        versionName = "0.5.5"
+        versionCode = 23
+        versionName = "0.5.6"
     }
 
     compileOptions {
@@ -30,25 +30,38 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
+    // 私有发布签名只从环境变量读取（GitHub Actions Secrets 注入），仓库不保存密钥或密码。
+    val releaseKeystorePath: String? = System.getenv("TIETIE_KEYSTORE_PATH")
+    val releaseKeystorePassword: String? = System.getenv("TIETIE_KEYSTORE_PASSWORD")
+    val releaseKeyAlias: String? = System.getenv("TIETIE_KEY_ALIAS")
+    val releaseKeyPassword: String? = System.getenv("TIETIE_KEY_PASSWORD")
+    val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
+        !releaseKeystorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+
     signingConfigs {
-        // Public, checked-in keystore. It keeps every CI-built APK signed with
-        // the same certificate so a new build can update an older install in
-        // place. It is NOT a secret and must never be used as a production key.
-        create("shared") {
-            storeFile = rootProject.file("keystore/tietie-debug.jks")
-            storePassword = "tietie"
-            keyAlias = "tietie"
-            keyPassword = "tietie"
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("shared")
+            // 使用系统默认 debug 签名，与私有发布签名隔离。
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("shared")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                logger.warn("TIETIE_* signing env vars are missing: release APK will be unsigned")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
