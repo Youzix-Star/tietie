@@ -919,7 +919,7 @@ private fun EmptyHistoryCard() {
 @Composable
 private fun FooterNote() {
     Text(
-        text = "v${BuildConfig.VERSION_NAME} · 明文传输，勿发密码或密钥",
+        text = "v${BuildConfig.VERSION_NAME}",
         style = MiuixTheme.textStyles.footnote2,
         color = MiuixTheme.colorScheme.onSurfaceSecondary,
         textAlign = TextAlign.Center,
