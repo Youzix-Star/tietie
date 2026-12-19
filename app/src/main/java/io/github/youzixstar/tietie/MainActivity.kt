@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        Logs.init(File(filesDir, "logs"))
+        Logs.installCrashHandler(File(filesDir, "logs"))
         logEnvironment("onCreate")
         store = Store.get(this)
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
@@ -156,8 +156,23 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    /** Logs device, build and NFC/HCE configuration once per Activity creation. */
+    /**
+     * Logs device, build and NFC/HCE configuration once per Activity creation.
+     *
+     * Every probe is defensive: diagnostics must never be able to crash
+     * startup. In particular `Settings.Secure` keys such as
+     * `nfc_payment_default_component` throw [SecurityException] on Android 12+
+     * for normal apps, so they are read through [runCatching].
+     */
     private fun logEnvironment(event: String) {
+        try {
+            logEnvironmentUnsafe(event)
+        } catch (e: Exception) {
+            Logs.e(TAG, "logEnvironment failed", e)
+        }
+    }
+
+    private fun logEnvironmentUnsafe(event: String) {
         Logs.i(TAG, "===== TieTie v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) $event =====")
         Logs.i(
             TAG,
@@ -171,24 +186,27 @@ class MainActivity : ComponentActivity() {
             "nfc.hce" to PackageManager.FEATURE_NFC_HOST_CARD_EMULATION,
             "nfc.hce.nfcf" to PackageManager.FEATURE_NFC_HOST_CARD_EMULATION_NFCF,
         ).joinToString(" ") { (label, feature) ->
-            "$label=${pm.hasSystemFeature(feature)}"
+            "$label=${runCatching { pm.hasSystemFeature(feature) }.getOrDefault(false)}"
         }
         Logs.i(TAG, "features: $features")
-        val adapter = NfcAdapter.getDefaultAdapter(this)
+        val adapter = runCatching { NfcAdapter.getDefaultAdapter(this) }.getOrNull()
         if (adapter == null) {
-            Logs.w(TAG, "NfcAdapter is null (no NFC hardware)")
+            Logs.w(TAG, "NfcAdapter is null (no NFC hardware or service unavailable)")
         } else {
+            val enabled = runCatching { adapter.isEnabled }.getOrDefault(false)
             val secureSupported = runCatching { adapter.isSecureNfcSupported }.getOrDefault(false)
             val secureEnabled = runCatching { adapter.isSecureNfcEnabled }.getOrDefault(false)
             Logs.i(
                 TAG,
-                "NfcAdapter: enabled=${adapter.isEnabled} secureNfcSupported=$secureSupported " +
+                "NfcAdapter: enabled=$enabled secureNfcSupported=$secureSupported " +
                     "secureNfcEnabled=$secureEnabled",
             )
         }
-        val defaultPayment = Settings.Secure.getString(
-            contentResolver,
-            "nfc_payment_default_component",
+        val defaultPayment = runCatching {
+            Settings.Secure.getString(contentResolver, "nfc_payment_default_component")
+        }.fold(
+            onSuccess = { it ?: "null" },
+            onFailure = { "unreadable(${it.javaClass.simpleName})" },
         )
         Logs.i(TAG, "NFC default payment component=$defaultPayment")
         try {
@@ -210,7 +228,7 @@ class MainActivity : ComponentActivity() {
                 "HCE service ${component.flattenToShortString()} setting=$setting " +
                     "resolved=${resolved != null}",
             )
-        } catch (e: RuntimeException) {
+        } catch (e: Exception) {
             Logs.e(TAG, "failed to inspect HCE service registration", e)
         }
         val logFile = Logs.currentFile()

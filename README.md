@@ -14,7 +14,12 @@ built on Host Card Emulation (HCE) and NFC reader mode: no network, no
 Bluetooth, no server. The UI is built with Kotlin, Jetpack Compose and Miuix
 (OS4 glass style).
 
-## 当前版本：v0.4.0
+## 当前版本：v0.4.1
+
+v0.4.1 修复启动闪退：v0.4.0 的启动环境日志在 `onCreate` 里直接读取系统
+`Settings.Secure` 的 `nfc_payment_default_component`，Android 12 及以上会对普通应用抛
+`SecurityException`，导致界面还没出来就崩溃。现在所有启动诊断项都做了容错读取，同时新增
+全局未捕获异常处理，崩溃堆栈会同步写入日志，下次启动可在「关于 → 诊断日志」里查看。
 
 v0.4.0 新增「诊断日志」：在「关于 → 诊断日志」里可以实时查看 NFC 读卡、HCE 应答、
 每一步 APDU 收发、协议状态机、文件分片与落盘、发送进度确认等完整过程记录，支持复制、
@@ -183,12 +188,12 @@ JVM 单测用假传输把 `Initiator` 与 `CardSession` 回环起来，覆盖协
 
 ### 发版（打 tag → Release）
 
-1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.4.0` → `0.5.0`，同时把 `versionCode` 加一），提交到 `main`。
+1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.4.1` → `0.4.2`，同时把 `versionCode` 加一），提交到 `main`。
 2. 打 tag 并推送：
 
    ```bash
-   git tag -a v0.4.0 -m "贴贴 v0.4.0"
-   git push origin v0.4.0
+   git tag -a v0.4.2 -m "贴贴 v0.4.2"
+   git push origin v0.4.2
    ```
 
 3. 推送 `v*` tag 会触发 `Build` 工作流：`build` 通过后，`release` job 下载 `tietie-release` artifact，把它重命名为 `tietie-<tag>.apk`，生成 `tietie-<tag>.apk.sha256`，再用 `gh release create` 生成带自动发行说明的 Release。

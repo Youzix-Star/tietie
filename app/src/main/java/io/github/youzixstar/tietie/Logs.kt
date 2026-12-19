@@ -40,6 +40,9 @@ object Logs {
     @Volatile
     private var logDir: File? = null
 
+    @Volatile
+    private var crashHandlerInstalled = false
+
     private var writer = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "tietie-log").apply { isDaemon = true }
     }
@@ -78,26 +81,77 @@ object Logs {
         log('E', tag, message, throwable)
 
     fun log(level: Char, tag: String, message: String, throwable: Throwable? = null) {
-        val entry = buildString {
-            append(timeFormat.get()!!.format(Date()))
-            append(' ')
-            append(level)
-            append('/')
-            append(tag)
-            append('[')
-            append(Thread.currentThread().name)
-            append("] ")
-            append(message)
-            if (throwable != null) {
-                append('\n')
-                append(throwable.stackTraceToString())
+        try {
+            val entry = formatEntry(level, tag, message, throwable)
+            synchronized(lock) {
+                entries.addLast(entry)
+                while (entries.size > MEMORY_LIMIT) entries.removeFirst()
+                val dir = logDir ?: return
+                try {
+                    writer.execute { appendToDisk(dir, entry) }
+                } catch (_: RuntimeException) {
+                    // Executor unavailable (e.g. during shutdown): memory log still works.
+                }
             }
+        } catch (_: Throwable) {
+            // Logging must never take the app down.
         }
+    }
+
+    private fun formatEntry(
+        level: Char,
+        tag: String,
+        message: String,
+        throwable: Throwable?,
+        now: Date = Date(),
+    ): String = buildString {
+        append(timeFormat.get()!!.format(now))
+        append(' ')
+        append(level)
+        append('/')
+        append(tag)
+        append('[')
+        append(Thread.currentThread().name)
+        append("] ")
+        append(message)
+        if (throwable != null) {
+            append('\n')
+            append(throwable.stackTraceToString())
+        }
+    }
+
+    /**
+     * Installs a process-wide uncaught exception handler that writes the crash
+     * stack synchronously to the log before the process dies, so a crash that
+     * happens before any UI is shown can still be inspected on the next launch
+     * via "关于 → 诊断日志". Safe to call multiple times.
+     */
+    fun installCrashHandler(dir: File) {
+        init(dir)
         synchronized(lock) {
-            entries.addLast(entry)
-            while (entries.size > MEMORY_LIMIT) entries.removeFirst()
-            val dir = logDir ?: return
-            writer.execute { appendToDisk(dir, entry) }
+            if (crashHandlerInstalled) return
+            crashHandlerInstalled = true
+        }
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val entry = formatEntry(
+                    level = 'E',
+                    tag = "CRASH",
+                    message = "UNCAUGHT on thread '${thread.name}' " +
+                        "(${throwable.javaClass.name}: ${throwable.message})",
+                    throwable = throwable,
+                )
+                synchronized(lock) {
+                    entries.addLast(entry)
+                    while (entries.size > MEMORY_LIMIT) entries.removeFirst()
+                    // Write synchronously: the process may be killed right after this.
+                    appendToDisk(dir, entry)
+                }
+            } catch (_: Throwable) {
+                // Never let the crash logger mask the original crash.
+            }
+            previous?.uncaughtException(thread, throwable)
         }
     }
 
