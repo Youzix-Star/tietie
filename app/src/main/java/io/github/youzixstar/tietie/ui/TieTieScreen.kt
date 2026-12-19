@@ -918,8 +918,9 @@ private fun EmptyHistoryCard() {
 
 @Composable
 private fun FooterNote() {
+    val device = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim()
     Text(
-        text = "v${BuildConfig.VERSION_NAME}",
+        text = "v${BuildConfig.VERSION_NAME} · $device",
         style = MiuixTheme.textStyles.footnote2,
         color = MiuixTheme.colorScheme.onSurfaceSecondary,
         textAlign = TextAlign.Center,
