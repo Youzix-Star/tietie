@@ -116,7 +116,7 @@ class CardSession(
 
         val metadata = ByteArray(8)
         Protocol.putUInt32(metadata, 0, outgoing.size.toLong())
-        Protocol.putUInt32(metadata, 4, Protocol.crc32(outgoing) and 0xFFFFFFFFL)
+        Protocol.putUInt32(metadata, 4, Protocol.crc32(outgoing).toLong() and 0xFFFFFFFFL)
         return Apdus.withSw(metadata, Protocol.SW_OK)
     }
 

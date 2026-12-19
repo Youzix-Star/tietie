@@ -85,7 +85,7 @@ Android 从 9 开始弃用 Android Beam，从 10 开始彻底移除。系统不�
 
 **现在还做不到 / 已知限制**
 
-- 仅 Android 8.0（API 26）及以上；需要 NFC 且支持 HCE。iPhone 目前既不能安装，也不能作为卡片方。
+- 仅 Android 13（API 33）及以上；需要 NFC 且支持 HCE。iPhone 目前既不能安装，也不能作为卡片方。
 - 两台手机都必须解锁、NFC 打开、贴贴 App 在前台；没有后台自动接收。
 - 明文传输，**没有加密、没有身份认证、没有签名**；只适合面对面、可信的场景。
 - 文件只在双方都回到前台并再次贴贴时才会继续；中断的接收会保留未完成分片，直到完成或清空记录。
@@ -152,7 +152,7 @@ JVM 单测用假传输把 `Initiator` 与 `CardSession` 回环起来，覆盖协
 | Gradle | 9.9.4（wrapper 已入库，含 `gradle-wrapper.jar`） |
 | JDK | 21（CI 使用 Temurin 21） |
 | compileSdk / targetSdk | 37（`minorApiLevel = 2`） / 37 |
-| minSdk | 26（Android 8.0） |
+| minSdk | 33（Android 13，Miuix 玻璃效果要求） |
 | build-tools | 37.0.0 |
 | 单元测试 | JUnit 4.13.2（仅 `testImplementation`） |
 

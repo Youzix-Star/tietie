@@ -55,7 +55,7 @@ class ProtocolLoopbackTest {
     private fun beginCommand(payload: ByteArray): ByteArray {
         val meta = ByteArray(8)
         Protocol.putUInt32(meta, 0, payload.size.toLong())
-        Protocol.putUInt32(meta, 4, Protocol.crc32(payload) and 0xFFFFFFFFL)
+        Protocol.putUInt32(meta, 4, Protocol.crc32(payload).toLong() and 0xFFFFFFFFL)
         return Apdus.command(Protocol.INS_BEGIN, 0, 0, meta)
     }
 

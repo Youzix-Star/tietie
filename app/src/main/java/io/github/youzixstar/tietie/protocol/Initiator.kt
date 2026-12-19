@@ -47,7 +47,7 @@ class Initiator(private val transport: Transport) {
         // Announce our payload and learn the card's length and CRC.
         val begin = ByteArray(8)
         Protocol.putUInt32(begin, 0, outgoingPayload.size.toLong())
-        Protocol.putUInt32(begin, 4, Protocol.crc32(outgoingPayload) and 0xFFFFFFFFL)
+        Protocol.putUInt32(begin, 4, Protocol.crc32(outgoingPayload).toLong() and 0xFFFFFFFFL)
         response = transceive(Apdus.command(Protocol.INS_BEGIN, 0, 0, begin))
         requireStatus(response, "BEGIN")
         val metadata = Apdus.data(response)
