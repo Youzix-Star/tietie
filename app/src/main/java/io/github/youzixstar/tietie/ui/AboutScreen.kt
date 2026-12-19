@@ -49,7 +49,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassCard
@@ -64,14 +63,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /**
- * 关于页：从「一中帮」完整移植的关于页（Hero 滚动淡出、OS3 动态效果背景、
- * 蜂窝贡献者墙、开源许可入口与音符盒彩蛋）。
+ * 关于页：从「一中帮」移植的关于页（Hero 滚动淡出、OS3 动态效果背景、
+ * 开源许可入口与音符盒彩蛋）。
  */
 @Composable
 internal fun AboutScreen(
     isDark: Boolean,
     glassStyle: GlassStyle,
-    pageBackdrop: Backdrop?,
     onClose: () -> Unit,
     onOpenLicenses: () -> Unit,
 ) {
@@ -176,21 +174,6 @@ internal fun AboutScreen(
                             title = "开源许可",
                             summary = "使用的开源项目与许可证",
                             onClick = onOpenLicenses,
-                        )
-                    }
-                }
-                item { SmallTitle("主要贡献者") }
-                item {
-                    GlassCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                            .padding(bottom = 12.dp),
-                        cornerRadius = 18.dp,
-                    ) {
-                        ContributorWall(
-                            modifier = Modifier.padding(18.dp),
-                            dialogBackdrop = pageBackdrop,
                         )
                     }
                 }

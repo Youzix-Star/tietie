@@ -1,9 +1,15 @@
 package io.github.youzixstar.tietie.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -144,31 +150,58 @@ fun TieTieApp(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) {
-            Box(
+            AnimatedContent(
+                targetState = route,
                 modifier = Modifier
                     .fillMaxSize()
                     .layerBackdrop(pageBackdrop),
-            ) {
-                when (route) {
-                    "about" -> saveableState.SaveableStateProvider("about") {
-                        AboutScreen(
+                transitionSpec = {
+                    val forward = routeDepth(targetState) > routeDepth(initialState)
+                    if (forward) {
+                        // 进入子页：新页面从右侧滑入并淡入，旧页向左轻微退让。
+                        (
+                            slideInHorizontally(
+                                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                            ) { fullWidth -> fullWidth } +
+                                fadeIn(animationSpec = tween(180, delayMillis = 80))
+                            ) togetherWith (
+                            slideOutHorizontally(
+                                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                            ) { fullWidth -> -fullWidth / 5 } +
+                                fadeOut(animationSpec = tween(200))
+                            )
+                    } else {
+                        // 返回上一级：反向滑动，当前页向右退出，上一页从左侧滑回。
+                        (
+                            slideInHorizontally(
+                                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                            ) { fullWidth -> -fullWidth / 5 } +
+                                fadeIn(animationSpec = tween(220))
+                            ) togetherWith (
+                            slideOutHorizontally(
+                                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                            ) { fullWidth -> fullWidth } +
+                                fadeOut(animationSpec = tween(180))
+                            )
+                    }
+                },
+                label = "tieTieRoute",
+            ) { currentRoute ->
+                saveableState.SaveableStateProvider(currentRoute) {
+                    when (currentRoute) {
+                        "about" -> AboutScreen(
                             isDark = isDark,
                             glassStyle = glassStyle,
-                            pageBackdrop = pageBackdrop,
                             onClose = { route = "main" },
                             onOpenLicenses = { route = "licenses" },
                         )
-                    }
-                    "licenses" -> saveableState.SaveableStateProvider("licenses") {
-                        LicenseScreen(
+                        "licenses" -> LicenseScreen(
                             isDark = isDark,
                             glassStyle = glassStyle,
                             pageBackdrop = pageBackdrop,
                             onClose = { route = "about" },
                         )
-                    }
-                    else -> saveableState.SaveableStateProvider("main") {
-                        TieTieMainScreen(
+                        else -> TieTieMainScreen(
                             state = state,
                             initialOutboxText = initialOutboxText,
                             isDark = isDark,
@@ -192,6 +225,13 @@ fun TieTieApp(
             }
         }
     }
+}
+
+/** 主页面 0、关于 1、开源许可 2；用于判断页面切换方向。 */
+private fun routeDepth(route: String): Int = when (route) {
+    "about" -> 1
+    "licenses" -> 2
+    else -> 0
 }
 
 @Composable
