@@ -1,5 +1,13 @@
 package io.github.youzixstar.tietie.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,18 +29,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -40,7 +54,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -88,6 +106,7 @@ import io.github.youzixstar.tietie.formatBytes
 import io.github.youzixstar.tietie.formatTime
 import io.github.youzixstar.tietie.protocol.IncomingFile
 import io.github.youzixstar.tietie.protocol.Utf8
+import kotlinx.coroutines.launch
 
 @Composable
 fun TieTieApp(
@@ -112,13 +131,34 @@ fun TieTieApp(
         val contentBackdrop = rememberLayerBackdrop()
         val pageBackdrop = rememberLayerBackdrop()
         val scrollBehavior = MiuixScrollBehavior()
-        val listState = rememberLazyListState()
+        val textListState = rememberLazyListState()
+        val fileListState = rememberLazyListState()
+        val pagerState = rememberPagerState(
+            initialPage = if (state.outboxMode == OutboxMode.FILE) 1 else 0,
+            pageCount = { 2 },
+        )
+        val scope = rememberCoroutineScope()
+        val focusManager = LocalFocusManager.current
+        val haptic = LocalHapticFeedback.current
+
         var showClearDialog by remember { mutableStateOf(false) }
         var showAboutDialog by remember { mutableStateOf(false) }
         var outboxText by rememberSaveable { mutableStateOf(initialOutboxText) }
         val outboxBytes = remember(outboxText) { Utf8.byteLength(outboxText) }
-        val canScrollBackward = remember(listState, scrollBehavior) {
-            derivedStateOf { listState.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f }
+
+        val canScrollBackward by remember(pagerState, textListState, fileListState, scrollBehavior) {
+            derivedStateOf {
+                val active = if (pagerState.currentPage == 0) textListState else fileListState
+                active.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f
+            }
+        }
+
+        // 滑动停稳后才把当前页写回 Store，避免拖动中途频繁落盘。
+        LaunchedEffect(pagerState) {
+            snapshotFlow { pagerState.settledPage }.collect { page ->
+                onModeSelected(if (page == 1) OutboxMode.FILE else OutboxMode.TEXT)
+                if (page == 1) focusManager.clearFocus()
+            }
         }
 
         // 外层 Scaffold 只作为根宿主承载对话框，保证对话框绘制在页面的
@@ -137,14 +177,17 @@ fun TieTieApp(
                 topBar = {
                     GlassTopAppBar(
                         title = "贴贴",
-                        isContentScrolled = canScrollBackward.value,
+                        isContentScrolled = canScrollBackward,
                         expandable = true,
                         progressiveBlur = true,
                         backdrop = contentBackdrop,
                         scrollBehavior = scrollBehavior,
                         style = glassStyle,
                         actions = {
-                            GlassIconButton(onClick = { showAboutDialog = true }) {
+                            GlassIconButton(onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showAboutDialog = true
+                            }) {
                                 Icon(
                                     imageVector = MiuixIcons.Symbol.Info.toImageVector(),
                                     contentDescription = "关于贴贴",
@@ -156,8 +199,11 @@ fun TieTieApp(
                         bottomContent = {
                             GlassSegmentedTabRow(
                                 tabs = listOf("文字", "文件"),
-                                selectedIndex = if (state.outboxMode == OutboxMode.FILE) 1 else 0,
+                                selectedIndex = pagerState.currentPage,
                                 onSelect = { index ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (index == 1) focusManager.clearFocus()
+                                    scope.launch { pagerState.animateScrollToPage(index) }
                                     onModeSelected(if (index == 1) OutboxMode.FILE else OutboxMode.TEXT)
                                 },
                                 backdrop = contentBackdrop,
@@ -201,87 +247,131 @@ fun TieTieApp(
                         .layerBackdrop(contentBackdrop),
                 ) {
                     TieTieBackground(isDark = isDark)
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .overScrollVertical()
-                            .nestedScroll(scrollBehavior.nestedScrollConnection),
-                        contentPadding = PaddingValues(
-                            start = 20.dp,
-                            end = 20.dp,
-                            top = innerPadding.calculateTopPadding() + 8.dp,
-                            bottom = innerPadding.calculateBottomPadding() + 24.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        item(key = "status") {
-                            StatusCard(state = state, onOpenNfcSettings = onOpenNfcSettings)
-                        }
-                        val incoming = state.incomingFile
-                        if (incoming != null && !incoming.completed) {
-                            item(key = "incoming") {
-                                IncomingFileCard(incoming)
-                            }
-                        }
-                        item(key = "outbox-header") {
-                            SectionHeader(title = "我要传出的内容")
-                        }
-                        item(key = "outbox") {
-                            OutboxCard(
-                                mode = state.outboxMode,
-                                outboxText = outboxText,
-                                outboxBytes = outboxBytes,
-                                file = state.outgoingFile,
-                                onTextChange = { raw ->
-                                    val limited = Utf8.truncate(raw, Store.MAX_TEXT_BYTES)
-                                    outboxText = limited
-                                    onOutboxTextChange(limited)
-                                },
-                                onPickFile = onPickFile,
-                                onClearFile = onClearOutgoingFile,
-                                onRestartFile = onRestartOutgoingFile,
-                            )
-                        }
-                        item(key = "received-header") {
-                            SectionHeader(
-                                title = "最近收到",
-                                action = if (state.history.isNotEmpty()) {
-                                    {
-                                        TextAction(
-                                            text = "清空",
-                                            onClick = { showClearDialog = true },
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
-                            )
-                        }
-                        if (state.history.isEmpty()) {
-                            item(key = "empty") {
-                                EmptyHistoryCard()
-                            }
-                        } else {
-                            itemsIndexed(
-                                items = state.history,
-                                key = { index, entry -> "$index-${entry.time}-${entry.kind.key}" },
-                            ) { index, entry ->
-                                ReceivedCard(
-                                    entry = entry,
-                                    isLatest = index == 0,
-                                    onCopyText = onCopyText,
-                                    onOpenFile = onOpenFile,
-                                    onShareFile = onShareFile,
-                                )
-                            }
-                        }
-                        item(key = "footer") {
-                            FooterNote()
-                        }
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { page ->
+                        val mode = if (page == 1) OutboxMode.FILE else OutboxMode.TEXT
+                        TiePage(
+                            mode = mode,
+                            state = state,
+                            listState = if (page == 0) textListState else fileListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            outboxText = outboxText,
+                            outboxBytes = outboxBytes,
+                            onTextChange = { raw ->
+                                val limited = Utf8.truncate(raw, Store.MAX_TEXT_BYTES)
+                                outboxText = limited
+                                onOutboxTextChange(limited)
+                            },
+                            onPickFile = onPickFile,
+                            onClearOutgoingFile = onClearOutgoingFile,
+                            onRestartOutgoingFile = onRestartOutgoingFile,
+                            onShowClearDialog = { showClearDialog = true },
+                            onOpenFile = onOpenFile,
+                            onShareFile = onShareFile,
+                            onCopyText = onCopyText,
+                            onOpenNfcSettings = onOpenNfcSettings,
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TiePage(
+    mode: OutboxMode,
+    state: TieTieUiState,
+    listState: LazyListState,
+    scrollBehavior: MiuixScrollBehavior,
+    innerPadding: PaddingValues,
+    outboxText: String,
+    outboxBytes: Int,
+    onTextChange: (String) -> Unit,
+    onPickFile: () -> Unit,
+    onClearOutgoingFile: () -> Unit,
+    onRestartOutgoingFile: () -> Unit,
+    onShowClearDialog: () -> Unit,
+    onOpenFile: (HistoryEntry) -> Unit,
+    onShareFile: (HistoryEntry) -> Unit,
+    onCopyText: (String) -> Unit,
+    onOpenNfcSettings: () -> Unit,
+) {
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .overScrollVertical()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = innerPadding.calculateTopPadding() + 8.dp,
+            bottom = innerPadding.calculateBottomPadding() + 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "status") {
+            StatusCard(state = state, onOpenNfcSettings = onOpenNfcSettings)
+        }
+        val incoming = state.incomingFile
+        if (incoming != null && !incoming.completed) {
+            item(key = "incoming") {
+                IncomingFileCard(incoming = incoming, modifier = Modifier.animateItem())
+            }
+        }
+        item(key = "outbox") {
+            OutboxCard(
+                mode = mode,
+                outboxText = outboxText,
+                outboxBytes = outboxBytes,
+                file = state.outgoingFile,
+                onTextChange = onTextChange,
+                onPickFile = onPickFile,
+                onClearFile = onClearOutgoingFile,
+                onRestartFile = onRestartOutgoingFile,
+            )
+        }
+        item(key = "received-header") {
+            SectionHeader(
+                title = "最近收到",
+                action = if (state.history.isNotEmpty()) {
+                    {
+                        TextAction(
+                            text = "清空",
+                            onClick = onShowClearDialog,
+                            color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+        if (state.history.isEmpty()) {
+            item(key = "empty") {
+                EmptyHistoryCard()
+            }
+        } else {
+            itemsIndexed(
+                items = state.history,
+                key = { index, entry -> "$index-${entry.time}-${entry.kind.key}" },
+            ) { index, entry ->
+                ReceivedCard(
+                    entry = entry,
+                    isLatest = index == 0,
+                    onCopyText = onCopyText,
+                    onOpenFile = onOpenFile,
+                    onShareFile = onShareFile,
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
+        item(key = "footer") {
+            FooterNote()
         }
     }
 }
@@ -351,55 +441,49 @@ private fun TieTieBackground(isDark: Boolean) {
 @Composable
 private fun StatusCard(state: TieTieUiState, onOpenNfcSettings: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    val dotColor = when (state.statusTone) {
-        StatusTone.ACCENT -> colors.primary
-        StatusTone.DANGER -> colors.error
-        StatusTone.NEUTRAL -> colors.onSurfaceSecondary
-    }
+    val dotColor by animateColorAsState(
+        targetValue = when (state.statusTone) {
+            StatusTone.ACCENT -> colors.primary
+            StatusTone.DANGER -> colors.error
+            StatusTone.NEUTRAL -> colors.onSurfaceSecondary
+        },
+        animationSpec = tween(220),
+        label = "statusDot",
+    )
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 24.dp,
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        Row(verticalAlignment = Alignment.Top) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .padding(top = 6.dp)
                     .size(10.dp)
                     .background(dotColor, CircleShape),
             )
             Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Crossfade(
+                targetState = state.statusText.ifEmpty { "准备就绪" },
+                modifier = Modifier.weight(1f),
+                animationSpec = tween(160),
+                label = "statusText",
+            ) { text ->
                 Text(
-                    text = state.statusText.ifEmpty { "准备就绪" },
+                    text = text,
                     style = MiuixTheme.textStyles.body1,
                     color = colors.onSurface,
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "两台都打开贴贴，一台点「去贴」\n然后背靠背贴紧",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onSurfaceSecondary,
-                )
-                if (state.hasNfc && !state.nfcEnabled && !state.scanning) {
-                    Spacer(Modifier.height(4.dp))
-                    TextAction(text = "打开系统 NFC 设置", onClick = onOpenNfcSettings)
-                }
-                if (!state.hasNfc) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "没有 NFC 硬件时无法使用贴贴。",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = colors.error,
-                    )
-                }
+            }
+            if (state.hasNfc && !state.nfcEnabled && !state.scanning) {
+                Spacer(Modifier.width(6.dp))
+                TextAction(text = "去设置", onClick = onOpenNfcSettings)
             }
         }
     }
 }
 
 @Composable
-private fun IncomingFileCard(file: IncomingFile) {
+private fun IncomingFileCard(file: IncomingFile, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
     val fraction = if (file.totalSize > 0) {
         (file.receivedOffset.toFloat() / file.totalSize.toFloat()).coerceIn(0f, 1f)
@@ -407,7 +491,7 @@ private fun IncomingFileCard(file: IncomingFile) {
         0f
     }
     GlassCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         cornerRadius = 24.dp,
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     ) {
@@ -421,7 +505,7 @@ private fun IncomingFileCard(file: IncomingFile) {
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "正在接收文件",
+                    text = "正在接收",
                     style = MiuixTheme.textStyles.footnote1,
                     color = colors.onSurfaceSecondary,
                 )
@@ -444,7 +528,7 @@ private fun IncomingFileCard(file: IncomingFile) {
         ProgressBar(fraction = fraction)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "${formatBytes(file.receivedOffset)} / ${formatBytes(file.totalSize)} · 再贴一次继续",
+            text = "${formatBytes(file.receivedOffset)} / ${formatBytes(file.totalSize)}",
             style = MiuixTheme.textStyles.footnote2,
             color = colors.onSurfaceSecondary,
         )
@@ -477,10 +561,15 @@ private fun OutboxCard(
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
                 )
+                val counterColor by animateColorAsState(
+                    targetValue = if (outboxBytes >= Store.MAX_TEXT_BYTES - 512) colors.primary else colors.onSurfaceSecondary,
+                    animationSpec = tween(180),
+                    label = "counterColor",
+                )
                 Text(
                     text = "$outboxBytes / 16 KiB",
                     style = MiuixTheme.textStyles.footnote2,
-                    color = if (outboxBytes >= Store.MAX_TEXT_BYTES - 512) colors.primary else colors.onSurfaceSecondary,
+                    color = counterColor,
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -488,7 +577,7 @@ private fun OutboxCard(
                 value = outboxText,
                 onValueChange = onTextChange,
                 modifier = Modifier.fillMaxWidth(),
-                label = "写点什么，贴一下传过去…",
+                label = "输入要发送的文字",
                 useLabelAsPlaceholder = true,
                 textStyle = MiuixTheme.textStyles.body1,
                 singleLine = false,
@@ -510,23 +599,15 @@ private fun OutboxCard(
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                if (file != null) {
-                    Text(
-                        text = formatBytes(file.totalSize),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = colors.onSurfaceSecondary,
-                    )
-                }
+                Text(
+                    text = if (file != null) formatBytes(file.totalSize) else "最大 512 MiB",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colors.onSurfaceSecondary,
+                )
             }
             Spacer(Modifier.height(10.dp))
 
             if (file == null) {
-                Text(
-                    text = "选择任意文件（最大 512 MiB）。每贴一次传 32 KiB，大文件会自动续传，多贴几次即可。",
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onSurfaceSecondary,
-                )
-                Spacer(Modifier.height(12.dp))
                 Button(
                     onClick = onPickFile,
                     modifier = Modifier.fillMaxWidth(),
@@ -557,9 +638,9 @@ private fun OutboxCard(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = if (file.completed) {
-                        "已全部发出 · ${formatBytes(file.totalSize)}"
+                        "已全部发送"
                     } else {
-                        "已发出 ${formatBytes(file.sentOffset)} / ${formatBytes(file.totalSize)} · ${(fraction * 100).toInt()}%"
+                        "已发送 ${formatBytes(file.sentOffset)} / ${formatBytes(file.totalSize)} · ${(fraction * 100).toInt()}%"
                     },
                     style = MiuixTheme.textStyles.footnote2,
                     color = if (file.completed) colors.primary else colors.onSurfaceSecondary,
@@ -567,25 +648,26 @@ private fun OutboxCard(
                 Spacer(Modifier.height(12.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Button(
-                        onClick = if (file.completed) onRestartFile else onPickFile,
+                        onClick = onPickFile,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text(
-                            text = if (file.completed) "重新发送" else "更换文件",
-                            style = MiuixTheme.textStyles.button,
-                        )
+                        Text(text = "更换文件", style = MiuixTheme.textStyles.button)
                     }
-                    if (!file.completed) {
+                    if (file.completed) {
                         TextAction(
-                            text = "移除",
-                            onClick = onClearFile,
+                            text = "重发",
+                            onClick = onRestartFile,
                             color = colors.onSurfaceSecondary,
-                            modifier = Modifier.padding(horizontal = 8.dp),
                         )
                     }
+                    TextAction(
+                        text = "移除",
+                        onClick = onClearFile,
+                        color = colors.onSurfaceSecondary,
+                    )
                 }
             }
         }
@@ -599,10 +681,11 @@ private fun ReceivedCard(
     onCopyText: (String) -> Unit,
     onOpenFile: (HistoryEntry) -> Unit,
     onShareFile: (HistoryEntry) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
     GlassCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         cornerRadius = if (isLatest) 24.dp else 20.dp,
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     ) {
@@ -622,7 +705,6 @@ private fun ReceivedCard(
                     color = colors.onSurfaceSecondary,
                 )
                 if (entry.text.isNotEmpty()) {
-                    Spacer(Modifier.width(6.dp))
                     TextAction(text = "复制", onClick = { onCopyText(entry.text) })
                 }
             } else {
@@ -633,16 +715,10 @@ private fun ReceivedCard(
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
 
         if (entry.kind == HistoryKind.TEXT) {
-            if (entry.text.isEmpty()) {
-                Text(
-                    text = "（对方没有写内容，只完成了一次贴贴）",
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onSurfaceSecondary,
-                )
-            } else {
+            if (entry.text.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
                 SelectionContainer {
                     Text(
                         text = entry.text,
@@ -655,6 +731,7 @@ private fun ReceivedCard(
             val fileAvailable = remember(entry.filePath) {
                 entry.filePath?.let { File(it).isFile } == true
             }
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
@@ -684,7 +761,7 @@ private fun ReceivedCard(
                         text = if (fileAvailable) {
                             formatBytes(entry.fileSize)
                         } else {
-                            "${formatBytes(entry.fileSize)} · 文件已不在本机"
+                            "文件已不存在"
                         },
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.onSurfaceSecondary,
@@ -724,7 +801,7 @@ private fun EmptyHistoryCard() {
         insideMargin = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Text(
-            text = "还没有收到内容。\n两台手机都打开贴贴，一台点「去贴」，贴一下试试。",
+            text = "还没有收到内容",
             style = MiuixTheme.textStyles.body2,
             color = colors.onSurfaceSecondary,
             textAlign = TextAlign.Center,
@@ -736,13 +813,13 @@ private fun EmptyHistoryCard() {
 @Composable
 private fun FooterNote() {
     Text(
-        text = "v${BuildConfig.VERSION_NAME} · 明文传输，请勿发送密码或密钥\n收到的文件仅保存在本机应用私有目录",
+        text = "v${BuildConfig.VERSION_NAME} · 明文传输，勿发密码或密钥",
         style = MiuixTheme.textStyles.footnote2,
         color = MiuixTheme.colorScheme.onSurfaceSecondary,
         textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
     )
 }
 
@@ -787,7 +864,11 @@ private fun TextAction(
 @Composable
 private fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
-    val safeFraction = fraction.coerceIn(0f, 1f)
+    val animated by animateFloatAsState(
+        targetValue = fraction.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "progress",
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -795,11 +876,11 @@ private fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
             .clip(RoundedCornerShape(4.dp))
             .background(colors.surfaceContainerHigh),
     ) {
-        if (safeFraction > 0f) {
+        if (animated > 0f) {
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .fillMaxWidth(safeFraction)
+                    .fillMaxWidth(animated)
                     .clip(RoundedCornerShape(4.dp))
                     .background(colors.primary),
             )
@@ -817,12 +898,23 @@ private fun TapActionBar(
     onTap: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val label = when {
-        exchanging -> "交换中"
-        scanning -> "取消"
-        else -> "去贴"
+    val haptic = LocalHapticFeedback.current
+    val active = scanning && !exchanging
+    val fabState = when {
+        exchanging -> 2
+        scanning -> 1
+        else -> 0
     }
-    val contentColor = if (scanning && !exchanging) colors.onSurface else colors.onPrimary
+    val fillColor by animateColorAsState(
+        targetValue = if (active) colors.surfaceContainerHigh else colors.primary,
+        animationSpec = tween(200),
+        label = "fabFill",
+    )
+    val fabAlpha by animateFloatAsState(
+        targetValue = if (!enabled || exchanging) 0.55f else 1f,
+        animationSpec = tween(180),
+        label = "fabAlpha",
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -831,44 +923,88 @@ private fun TapActionBar(
             .padding(top = 6.dp, bottom = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        GlassFloatingActionButton(
-            onClick = { if (!exchanging && enabled) onTap() },
-            modifier = Modifier.alpha(if (!enabled || exchanging) 0.55f else 1f),
-            backdrop = backdrop,
-            style = style,
-            size = 82.dp,
-            fill = if (scanning) colors.surfaceContainerHigh else colors.primary,
-            content = {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    if (scanning && !exchanging) {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.Close1.toImageVector(),
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                            tint = contentColor,
-                        )
-                    } else {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_nfc),
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                            tint = contentColor,
-                        )
+        Box(
+            modifier = Modifier.size(82.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (active) {
+                val transition = rememberInfiniteTransition(label = "scanPulse")
+                val pulse by transition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(1500, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "scanPulseProgress",
+                )
+                Box(
+                    modifier = Modifier
+                        .size(82.dp)
+                        .graphicsLayer {
+                            val scale = 1f + pulse * 0.22f
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = (1f - pulse) * 0.38f
+                        }
+                        .background(colors.primary, CircleShape),
+                )
+            }
+            GlassFloatingActionButton(
+                onClick = {
+                    if (!exchanging && enabled) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTap()
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = label,
-                        color = contentColor,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                    )
-                }
-            },
-        )
+                },
+                modifier = Modifier.alpha(fabAlpha),
+                backdrop = backdrop,
+                style = style,
+                size = 82.dp,
+                fill = fillColor,
+                content = {
+                    Crossfade(
+                        targetState = fabState,
+                        animationSpec = tween(140),
+                        label = "fabState",
+                    ) { s ->
+                        val contentColor = if (s == 1) colors.onSurface else colors.onPrimary
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            if (s == 1) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.Close1.toImageVector(),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp),
+                                    tint = contentColor,
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_nfc),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp),
+                                    tint = contentColor,
+                                )
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = when (s) {
+                                    2 -> "交换中"
+                                    1 -> "取消"
+                                    else -> "去贴"
+                                },
+                                color = contentColor,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -879,20 +1015,14 @@ private fun ClearHistoryDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
     GlassDialog(
         show = show,
         onDismissRequest = onDismiss,
         backdrop = backdrop,
         title = "清空记录？",
-        summary = "会删除本机收到的全部文字、文件和未完成的接收进度，不影响对方手机。",
+        summary = "本机收到的文字、文件和未完成的接收进度都会被删除，无法恢复。",
     ) {
-        Text(
-            text = "已保存在本机应用私有目录里的收到文件也会一并删除，删除后无法恢复。",
-            style = MiuixTheme.textStyles.body2,
-            color = colors.onSurfaceSecondary,
-        )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GlassDialogButton(
                 onClick = onDismiss,
@@ -923,21 +1053,21 @@ private fun AboutDialog(
         onDismissRequest = onDismiss,
         backdrop = backdrop,
         title = "关于贴贴",
-        summary = "v${BuildConfig.VERSION_NAME} · NFC 双向交换 · 无网络 · 无蓝牙",
+        summary = "v${BuildConfig.VERSION_NAME}",
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "碰一下，两台 Android 手机就能交换各自的一段文字或一个文件。整条链路只靠 NFC HCE + 读卡模式，不需要网络、蓝牙或服务器。",
+                text = "两台 Android 手机贴在一起，就能交换文字或文件。只使用 NFC，不需要网络和蓝牙。",
                 style = MiuixTheme.textStyles.body2,
                 color = colors.onSurface,
             )
             Text(
-                text = "文件按每次 32 KiB 分片，一次贴贴双向各传一片；双方自动确认进度，大文件多贴几次即可传完。收到的文件保存在本机应用私有目录，可在记录里打开或分享。",
+                text = "大文件每贴一次续传 32 KiB；收到的文件保存在应用私有目录，可在记录里打开或分享。",
                 style = MiuixTheme.textStyles.body2,
                 color = colors.onSurface,
             )
             Text(
-                text = "明文传输，没有加密与身份认证；不要用它传密码、验证码或密钥。iPhone 目前不能使用。",
+                text = "明文传输，勿发送密码、验证码或密钥。iPhone 不支持。",
                 style = MiuixTheme.textStyles.body2,
                 color = colors.onSurfaceSecondary,
             )

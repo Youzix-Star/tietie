@@ -108,9 +108,9 @@ class MainActivity : ComponentActivity() {
         refreshFromStore()
         val busy = synchronized(readerLock) { exchanging }
         if (readerActive) {
-            setStatus("去贴中…把手机贴到对方背面", StatusTone.ACCENT)
+            setStatus("贴到对方手机背面", StatusTone.ACCENT)
         } else if (busy) {
-            setStatus("碰到了 · 正在交换…", StatusTone.ACCENT)
+            setStatus("正在交换…", StatusTone.ACCENT)
         } else {
             refreshIdleStatus()
         }
@@ -175,9 +175,9 @@ class MainActivity : ComponentActivity() {
     private fun refreshIdleStatus() {
         val adapter = nfcAdapter
         when {
-            adapter == null -> setStatus("这台手机没有 NFC，贴不了", StatusTone.DANGER)
-            !adapter.isEnabled -> setStatus("NFC 未开启 · 点「去贴」去系统设置打开", StatusTone.ACCENT)
-            else -> setStatus("准备就绪 · 等对方来贴", StatusTone.NEUTRAL)
+            adapter == null -> setStatus("这台手机没有 NFC", StatusTone.DANGER)
+            !adapter.isEnabled -> setStatus("NFC 未开启", StatusTone.ACCENT)
+            else -> setStatus("准备就绪", StatusTone.NEUTRAL)
         }
     }
 
@@ -201,11 +201,11 @@ class MainActivity : ComponentActivity() {
     private fun startReading() {
         val adapter = nfcAdapter
         if (adapter == null) {
-            setStatus("这台手机没有 NFC，贴不了", StatusTone.DANGER)
+            setStatus("这台手机没有 NFC", StatusTone.DANGER)
             return
         }
         if (!adapter.isEnabled) {
-            setStatus("NFC 未开启 · 去系统设置把它打开", StatusTone.ACCENT)
+            setStatus("NFC 未开启", StatusTone.ACCENT)
             openNfcSettings()
             return
         }
@@ -214,7 +214,7 @@ class MainActivity : ComponentActivity() {
             readerActive = true
         }
         updateRuntime()
-        setStatus("去贴中…把手机贴到对方背面", StatusTone.ACCENT)
+        setStatus("贴到对方手机背面", StatusTone.ACCENT)
         keepScreenOn(true)
         hideKeyboard()
         try {
@@ -230,7 +230,7 @@ class MainActivity : ComponentActivity() {
             synchronized(readerLock) { readerActive = false }
             keepScreenOn(false)
             updateRuntime()
-            setStatus("无法进入读卡模式 · 再试一次", StatusTone.DANGER)
+            setStatus("无法进入读卡模式", StatusTone.DANGER)
         }
     }
 
@@ -242,7 +242,7 @@ class MainActivity : ComponentActivity() {
         disableReaderMode()
         keepScreenOn(false)
         updateRuntime()
-        setStatus("已取消 · 再点「去贴」重来", StatusTone.NEUTRAL)
+        setStatus("已取消", StatusTone.NEUTRAL)
     }
 
     /** Called on the NFC callback thread when a tag is discovered. */
@@ -252,12 +252,12 @@ class MainActivity : ComponentActivity() {
             exchanging = true
         }
         updateRuntime()
-        setStatus("碰到了 · 正在交换…", StatusTone.ACCENT)
+        setStatus("正在交换…", StatusTone.ACCENT)
 
         val session = try {
             store.beginOutgoingSession()
         } catch (_: RuntimeException) {
-            finishReading("读取本地内容失败 · 再试一次", null, null)
+            finishReading("读取本地内容失败", null, null)
             return
         }
 
@@ -276,9 +276,9 @@ class MainActivity : ComponentActivity() {
             } catch (e: ProtocolException) {
                 error = protocolErrorMessage(e.sw)
             } catch (_: IOException) {
-                error = "贴得不够紧或中途断开了 · 移开重贴一次"
+                error = "连接中断，贴紧重试"
             } catch (_: RuntimeException) {
-                error = "读卡出错 · 移开重贴一次"
+                error = "读取失败，重贴一次"
             } finally {
                 try {
                     isoDep?.close()
@@ -322,36 +322,36 @@ class MainActivity : ComponentActivity() {
         val parts = ArrayList<String>()
         if (summary?.textReceived == true) {
             parts += if (summary.textBytes == 0) {
-                "收到空文字"
+                "收到空内容"
             } else {
                 "收到文字 ${summary.textBytes} 字节"
             }
         }
         if (summary != null) {
             when (summary.fileEvent) {
-                FileEvent.COMPLETED -> parts += "文件「${summary.fileName}」已收完"
+                FileEvent.COMPLETED -> parts += "收到文件「${summary.fileName}」"
                 FileEvent.STARTED, FileEvent.PROGRESS ->
-                    parts += "收到文件「${summary.fileName}」${formatBytes(summary.fileReceived)} / ${formatBytes(summary.fileTotal)}"
+                    parts += "正在收「${summary.fileName}」${formatBytes(summary.fileReceived)} / ${formatBytes(summary.fileTotal)}"
                 FileEvent.GAP, FileEvent.REJECTED ->
-                    parts += "文件分片顺序不对 · 下一贴会自动重试"
+                    parts += "文件分片异常，下一贴重试"
                 else -> Unit
             }
         }
         if (readFailed) {
-            parts += "读取本地文件失败，请重新选择文件"
+            parts += "读取本地文件失败"
         }
 
         val mode = store.getOutboxMode()
         val outgoing = store.getOutgoingFile()
         if (mode == OutboxMode.FILE && outgoing != null) {
             if (outgoing.completed) {
-                parts += "文件「${outgoing.name}」已全部发出"
+                parts += "「${outgoing.name}」已发送"
             } else {
-                parts += "文件已发出 ${formatBytes(outgoing.sentOffset)} / ${formatBytes(outgoing.totalSize)}"
+                parts += "「${outgoing.name}」已发送 ${formatBytes(outgoing.sentOffset)} / ${formatBytes(outgoing.totalSize)}"
             }
         }
         if (parts.isEmpty()) {
-            parts += "交换成功"
+            parts += "已交换"
         }
 
         val outgoingPending =
@@ -366,17 +366,17 @@ class MainActivity : ComponentActivity() {
         return if (outgoingPending || peerFilePending) {
             "$text · 再贴一次继续"
         } else {
-            "交换成功 · $text"
+            text
         }
     }
 
     private fun protocolErrorMessage(sw: Int): String = when (sw) {
         Protocol.SW_UNSUPPORTED, Protocol.SW_GENERIC ->
-            "没对上 · 对方不是贴贴，或另一台没打开贴贴"
-        Protocol.SW_TOO_LARGE -> "内容太大 · 超出对方能接收的上限"
+            "对方未打开贴贴，或设备不兼容"
+        Protocol.SW_TOO_LARGE -> "内容超出对方上限"
         Protocol.SW_BAD_CRC, Protocol.SW_BAD_LENGTH,
-        Protocol.SW_BAD_SEQUENCE, Protocol.SW_BAD_STATE -> "交换被打断 · 贴紧一点再试一次"
-        else -> "交换失败（SW=" + String.format(Locale.US, "%04X", sw) + "）· 再试一次"
+        Protocol.SW_BAD_SEQUENCE, Protocol.SW_BAD_STATE -> "交换中断，贴紧重试"
+        else -> "交换失败（SW=" + String.format(Locale.US, "%04X", sw) + "）"
     }
 
     private fun disableReaderMode() {
@@ -423,27 +423,27 @@ class MainActivity : ComponentActivity() {
         }
         val meta = queryFileMeta(uri)
         if (meta == null) {
-            setStatus("读不到这个文件的信息 · 换一个试试", StatusTone.DANGER)
+            setStatus("无法读取该文件", StatusTone.DANGER)
             return
         }
         var size = meta.second
         if (size < 0L) size = countStreamBytes(uri)
         if (size <= 0L) {
-            setStatus("不能发送空文件 · 换一个文件", StatusTone.DANGER)
+            setStatus("不能发送空文件", StatusTone.DANGER)
             return
         }
         if (size > Store.MAX_FILE_SIZE) {
-            setStatus("文件太大 · 单文件上限 ${formatBytes(Store.MAX_FILE_SIZE)}", StatusTone.DANGER)
+            setStatus("文件超过 ${formatBytes(Store.MAX_FILE_SIZE)}", StatusTone.DANGER)
             return
         }
         val safeName = FileNames.sanitize(meta.first)
         try {
             store.setOutgoingFile(uri.toString(), safeName, size)
         } catch (_: RuntimeException) {
-            setStatus("保存文件选择失败 · 再试一次", StatusTone.DANGER)
+            setStatus("保存文件失败", StatusTone.DANGER)
             return
         }
-        setStatus("已选择文件「$safeName」· 点下方「去贴」开始发送", StatusTone.NEUTRAL)
+        setStatus("已选择「$safeName」", StatusTone.NEUTRAL)
         refreshFromStore()
     }
 
@@ -508,7 +508,7 @@ class MainActivity : ComponentActivity() {
     private fun openReceivedFile(entry: HistoryEntry) {
         val resolved = resolveReceivedUri(entry)
         if (resolved == null) {
-            setStatus("文件已不在本机", StatusTone.DANGER)
+            setStatus("文件已不存在", StatusTone.DANGER)
             return
         }
         val (uri, mime) = resolved
@@ -518,14 +518,14 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(intent)
         } catch (_: ActivityNotFoundException) {
-            setStatus("没有可以打开这种文件的应用", StatusTone.NEUTRAL)
+            setStatus("没有可打开该文件的应用", StatusTone.NEUTRAL)
         }
     }
 
     private fun shareReceivedFile(entry: HistoryEntry) {
         val resolved = resolveReceivedUri(entry)
         if (resolved == null) {
-            setStatus("文件已不在本机", StatusTone.DANGER)
+            setStatus("文件已不存在", StatusTone.DANGER)
             return
         }
         val (uri, mime) = resolved
@@ -536,7 +536,7 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(Intent.createChooser(intent, "分享文件"))
         } catch (_: ActivityNotFoundException) {
-            setStatus("没有可以分享文件的应用", StatusTone.NEUTRAL)
+            setStatus("没有可分享的应用", StatusTone.NEUTRAL)
         }
     }
 
