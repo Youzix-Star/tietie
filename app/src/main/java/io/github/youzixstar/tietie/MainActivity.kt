@@ -95,6 +95,9 @@ class MainActivity : ComponentActivity() {
         Logs.installCrashHandler(File(filesDir, "logs"))
         logEnvironment("onCreate")
         store = Store.get(this)
+        store.setTransferListener {
+            mainHandler.post { refreshFromStore() }
+        }
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         initialOutboxText = store.getOutbox()
         Logs.i(
@@ -174,6 +177,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         Logs.i(TAG, "onDestroy")
+        store.setTransferListener(null)
         disableReaderMode()
         super.onDestroy()
     }
@@ -564,7 +568,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: IOException) {
                 if (e.message?.contains("no IsoDep technology") == true) {
                     issue = NfcIssue.PEER_MIFARE_NO_ISODEP
-                    error = "对方是门禁卡模式（无 ISO-DEP）"
+                    error = "对方手机在模拟门禁卡"
                 } else {
                     error = "连接中断，贴紧重试"
                 }
@@ -693,7 +697,7 @@ class MainActivity : ComponentActivity() {
         Protocol.SW_TOO_LARGE -> "内容超出对方上限"
         Protocol.SW_BAD_CRC, Protocol.SW_BAD_LENGTH,
         Protocol.SW_BAD_SEQUENCE, Protocol.SW_BAD_STATE -> "交换中断，贴紧重试"
-        0x6A82 -> "对方未响应贴贴（6A82）· 请检查对方 NFC 钱包/HCE 设置"
+        0x6A82 -> "对方钱包抢了 NFC（6A82）"
         else -> "交换失败（SW=" + String.format(Locale.US, "%04X", sw) + "）"
     }
 

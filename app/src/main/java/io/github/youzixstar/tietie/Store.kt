@@ -116,6 +116,9 @@ class Store private constructor(context: Context) {
     private val assembler = FileAssembler(context.filesDir)
     private val random = SecureRandom()
 
+    @Volatile
+    private var transferListener: (() -> Unit)? = null
+
     init {
         Logs.init(File(context.filesDir, "logs"))
         Logs.i(TAG, "Store initialized filesDir=${context.filesDir}")
@@ -396,11 +399,23 @@ class Store private constructor(context: Context) {
      * Processes the peer's envelope from the current tap: reconciles its
      * acknowledgement with [session], then applies any text or file chunk.
      */
-    @Synchronized
     fun receiveFromPeer(
         session: OutgoingSession?,
         payload: ByteArray,
         now: Long = System.currentTimeMillis(),
+    ): ReceiveSummary {
+        val summary = synchronized(this) { receiveFromPeerLocked(session, payload, now) }
+        // Progress and completion can happen while the card side sits in the
+        // background of the tap (NfcCardService), so push state to the UI
+        // instead of waiting for the activity to resume.
+        notifyTransferChanged()
+        return summary
+    }
+
+    private fun receiveFromPeerLocked(
+        session: OutgoingSession?,
+        payload: ByteArray,
+        now: Long,
     ): ReceiveSummary {
         Logs.i(
             TAG,
@@ -508,38 +523,42 @@ class Store private constructor(context: Context) {
      * the outgoing file by the chunk that was delivered, unless an
      * acknowledgement rewound it during [receiveFromPeer].
      */
-    @Synchronized
     fun completeOutgoingSession(session: OutgoingSession?) {
+        val changed = synchronized(this) { completeOutgoingSessionLocked(session) }
+        if (changed) notifyTransferChanged()
+    }
+
+    private fun completeOutgoingSessionLocked(session: OutgoingSession?): Boolean {
         if (session == null) {
             Logs.d(TAG, "completeOutgoingSession: no session")
-            return
+            return false
         }
         if (!session.advanceOnDelivered) {
             Logs.i(TAG, "completeOutgoingSession: advance disabled (ack rewind), skip")
-            return
+            return false
         }
         if (session.fileTransferId == 0L || session.fileChunkLength <= 0) {
             Logs.d(TAG, "completeOutgoingSession: no outgoing file chunk in this session")
-            return
+            return false
         }
         val file = getOutgoingFile()
         if (file == null) {
             Logs.w(TAG, "completeOutgoingSession: outgoing file missing, skip")
-            return
+            return false
         }
         if (file.transferId != session.fileTransferId) {
             Logs.w(
                 TAG,
                 "completeOutgoingSession: transferId changed (session=${session.fileTransferId} current=${file.transferId}), skip",
             )
-            return
+            return false
         }
         if (file.sentOffset != session.fileOffsetBefore) {
             Logs.w(
                 TAG,
                 "completeOutgoingSession: offset changed (session base=${session.fileOffsetBefore} current=${file.sentOffset}), skip",
             )
-            return
+            return false
         }
         val next = (session.fileOffsetBefore + session.fileChunkLength)
             .coerceAtMost(file.totalSize)
@@ -549,9 +568,23 @@ class Store private constructor(context: Context) {
                 "(chunk=${session.fileChunkLength}B, completed=${next >= file.totalSize})",
         )
         saveOutgoingFile(file.copy(sentOffset = next))
+        return true
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** Called on any thread whenever incoming/outgoing transfer progress changes. */
+    fun setTransferListener(listener: (() -> Unit)?) {
+        transferListener = listener
+    }
+
+    private fun notifyTransferChanged() {
+        try {
+            transferListener?.invoke()
+        } catch (e: RuntimeException) {
+            Logs.e(TAG, "transfer listener failed", e)
+        }
+    }
 
     private fun readUriRange(uriString: String, offset: Long, length: Int): ByteArray? {
         if (length <= 0) return null

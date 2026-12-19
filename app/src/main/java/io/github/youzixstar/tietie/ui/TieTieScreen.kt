@@ -1114,32 +1114,29 @@ private fun NfcHelpDialog(
         show = show,
         onDismissRequest = onDismiss,
         backdrop = backdrop,
-        title = "对方手机没有响应贴贴",
+        title = "对方钱包抢了 NFC",
         summary = when (issue) {
             NfcIssue.PEER_WALLET_6A82 ->
-                "对方系统返回 6A82：SELECT 被对方的默认钱包 / 安全元件接走了，贴贴的 HCE 服务没有收到命令（对方日志也不会有 APDU 记录）。"
+                "对方的钱包或门禁卡先应答了，贴贴的请求没送到。"
             NfcIssue.PEER_MIFARE_NO_ISODEP ->
-                "对方只暴露了 NfcA + MifareClassic，没有 ISO-DEP：对方的系统钱包正在模拟门禁卡，贴贴的 HCE 被盖住了。"
+                "对方在用门禁卡模式应答，贴贴连不上。"
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "请让对方手机按系统调整：",
+                text = "让对方手机改一下钱包：",
                 style = MiuixTheme.textStyles.subtitle,
                 color = colors.onSurface,
             )
             Text(
-                text = "小米 / Redmi（澎湃OS）：设置 → 连接与共享 → NFC →【安全元件位置 / 默认钱包】改为「使用 HCE 钱包」；如开了公交卡 / 门禁卡，先在钱包里停用默认卡。",
+                text = "· 钱包里取消门禁卡、公交卡的默认卡\n" +
+                    "· 系统 NFC 的默认钱包改成「使用 HCE 钱包」，或在「触碰付款」里切走钱包\n" +
+                    "· 关掉快速分享里的「轻触分享」",
                 style = MiuixTheme.textStyles.body2,
                 color = colors.onSurfaceVariantSummary,
             )
             Text(
-                text = "一加 / OPPO（ColorOS）：设置 → 设备互联 → NFC → 触碰付款，把默认应用从「钱包 / 门禁卡」切走；并在钱包里取消门禁卡默认卡（双击电源键可切卡）。",
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onSurfaceVariantSummary,
-            )
-            Text(
-                text = "如果系统有「触碰分享 / Tap to Share」，可在 设置 → Google → 快速分享 中关闭，它也会抢占 NFC。设置完保持贴贴在前台，重新点「去贴」再贴紧。",
+                text = "改完回来再点「去贴」。",
                 style = MiuixTheme.textStyles.body2,
                 color = colors.onSurfaceVariantSummary,
             )
@@ -1160,7 +1157,7 @@ private fun NfcHelpDialog(
                 modifier = Modifier.weight(1f),
                 role = GlassDialogButtonRole.Primary,
             ) {
-                Text(text = "打开 NFC 设置", style = MiuixTheme.textStyles.button)
+                Text(text = "NFC 设置", style = MiuixTheme.textStyles.button)
             }
         }
     }
