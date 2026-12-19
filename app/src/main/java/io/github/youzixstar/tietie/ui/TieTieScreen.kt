@@ -71,7 +71,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassStyle
-import top.yukonga.miuix.kmp.material.isRenderEffectSupported
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -121,7 +120,6 @@ fun TieTieApp(
         val canScrollBackward = remember(listState, scrollBehavior) {
             derivedStateOf { listState.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f }
         }
-        val glassAvailable = isRenderEffectSupported()
 
         Scaffold(
             modifier = Modifier
@@ -169,7 +167,6 @@ fun TieTieApp(
                     scanning = state.scanning,
                     exchanging = state.exchanging,
                     enabled = state.hasNfc,
-                    glassAvailable = glassAvailable,
                     style = glassStyle,
                     backdrop = contentBackdrop,
                     onTap = onTapAction,
@@ -351,7 +348,11 @@ private fun StatusCard(state: TieTieUiState, onOpenNfcSettings: () -> Unit) {
         StatusTone.DANGER -> colors.error
         StatusTone.NEUTRAL -> colors.onSurfaceSecondary
     }
-    GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    ) {
         Row(verticalAlignment = Alignment.Top) {
             Box(
                 modifier = Modifier
@@ -368,7 +369,7 @@ private fun StatusCard(state: TieTieUiState, onOpenNfcSettings: () -> Unit) {
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "两台都打开贴贴 → 一台点下方「去贴」→ 手机背靠背贴紧",
+                    text = "两台都打开贴贴，一台点「去贴」\n然后背靠背贴紧",
                     style = MiuixTheme.textStyles.footnote1,
                     color = colors.onSurfaceSecondary,
                 )
@@ -397,7 +398,11 @@ private fun IncomingFileCard(file: IncomingFile) {
     } else {
         0f
     }
-    GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = MiuixIcons.Symbol.File.toImageVector(),
@@ -451,7 +456,11 @@ private fun OutboxCard(
     onRestartFile: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    ) {
         if (mode == OutboxMode.TEXT) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -587,6 +596,7 @@ private fun ReceivedCard(
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = if (isLatest) 24.dp else 20.dp,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -700,15 +710,17 @@ private fun ReceivedCard(
 @Composable
 private fun EmptyHistoryCard() {
     val colors = MiuixTheme.colorScheme
-    GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        insideMargin = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+    ) {
         Text(
             text = "还没有收到内容。\n两台手机都打开贴贴，一台点「去贴」，贴一下试试。",
             style = MiuixTheme.textStyles.body2,
             color = colors.onSurfaceSecondary,
             textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -716,7 +728,7 @@ private fun EmptyHistoryCard() {
 @Composable
 private fun FooterNote() {
     Text(
-        text = "v${BuildConfig.VERSION_NAME} · 只传你愿意给对方看的内容 · 明文传输，别传密码或密钥 · 收到文件只保存在本机应用私有目录",
+        text = "v${BuildConfig.VERSION_NAME} · 明文传输，请勿发送密码或密钥\n收到的文件仅保存在本机应用私有目录",
         style = MiuixTheme.textStyles.footnote2,
         color = MiuixTheme.colorScheme.onSurfaceSecondary,
         textAlign = TextAlign.Center,
@@ -792,7 +804,6 @@ private fun TapActionBar(
     scanning: Boolean,
     exchanging: Boolean,
     enabled: Boolean,
-    glassAvailable: Boolean,
     style: GlassStyle,
     backdrop: Backdrop,
     onTap: () -> Unit,
@@ -803,7 +814,7 @@ private fun TapActionBar(
         scanning -> "取消"
         else -> "去贴"
     }
-    val contentColor = if (glassAvailable || scanning) colors.onSurface else colors.onPrimary
+    val contentColor = if (scanning && !exchanging) colors.onSurface else colors.onPrimary
     Box(
         modifier = Modifier
             .fillMaxWidth()
