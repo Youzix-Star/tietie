@@ -1,9 +1,7 @@
 package io.github.youzixstar.tietie
 
-import android.content.Intent
 import android.nfc.cardemulation.HostApduService
 import android.os.Bundle
-import android.os.IBinder
 import io.github.youzixstar.tietie.protocol.Apdus
 import io.github.youzixstar.tietie.protocol.CardSession
 import io.github.youzixstar.tietie.protocol.Protocol
@@ -55,16 +53,6 @@ class NfcCardService : HostApduService() {
         super.onCreate()
         Logs.init(java.io.File(filesDir, "logs"))
         Logs.i(TAG, "NfcCardService.onCreate")
-    }
-
-    override fun onBind(intent: Intent?): IBinder? {
-        Logs.i(TAG, "onBind action=${intent?.action}")
-        return super.onBind(intent)
-    }
-
-    override fun onUnbind(intent: Intent?): Boolean {
-        Logs.i(TAG, "onUnbind action=${intent?.action}")
-        return super.onUnbind(intent)
     }
 
     @Synchronized
