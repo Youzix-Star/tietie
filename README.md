@@ -14,7 +14,9 @@ built on Host Card Emulation (HCE) and NFC reader mode: no network, no
 Bluetooth, no server. The UI is built with Kotlin, Jetpack Compose and Miuix
 (OS4 glass style).
 
-## 当前版本：v0.4.2
+## 当前版本：v0.4.3
+
+v0.4.3 修复部分机型（尤其是小米 HyperOS）贴卡一直返回 `6A82` / 对方无任何 HCE 日志的问题：应用在前台时会动态注册贴贴 AID 并把 `NfcCardService` 设为前台优先的 HCE 服务，同时在日志中记录系统返回的 AID 路由、选择模式、钱包角色和设置结果。若仍提示 `6A82`，请把对方手机的 NFC 设置中“安全模块位置 / 默认钱包”切到「使用 HCE 钱包」或「本应用」，并关闭“贴贴分享”。
 
 v0.4.2 修复贴卡后“读取失败，重贴一次”：Android 17（SDK 37）把
 `IsoDep.getHiLayerResponse()` 标成了非空，但真机仍可能返回 null，日志里直接读取时被

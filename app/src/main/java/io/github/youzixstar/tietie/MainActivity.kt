@@ -8,9 +8,11 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.app.role.RoleManager
 import android.net.Uri
 import android.nfc.NfcAdapter
 import android.nfc.Tag
+import android.nfc.cardemulation.CardEmulation
 import android.nfc.tech.IsoDep
 import android.os.Build
 import android.os.Bundle
@@ -129,6 +131,11 @@ class MainActivity : ComponentActivity() {
             "onResume readerActive=$readerActive exchanging=$busy " +
                 "nfc=${nfcAdapter?.let { "present enabled=${it.isEnabled}" } ?: "absent"}",
         )
+        // Keep this app as the foreground-preferred HCE service while visible.
+        // Do NOT call unsetPreferredService() here/onPause: Android 16/17 has a
+        // bug where that kills the HostApduService; the system clears the
+        // preference automatically once the activity leaves the foreground.
+        ensureHceRegistered("onResume")
         if (readerActive) {
             setStatus("贴到对方手机背面", StatusTone.ACCENT)
         } else if (busy) {
@@ -154,6 +161,80 @@ class MainActivity : ComponentActivity() {
         Logs.i(TAG, "onDestroy")
         disableReaderMode()
         super.onDestroy()
+    }
+
+    /**
+     * Registers our AID dynamically and makes [NfcCardService] the preferred
+     * foreground HCE service. Some OEM builds (notably HyperOS) ignore or
+     * delay the static manifest AID route until the service is also selected
+     * as preferred or refreshed at runtime, so log every routing probe.
+     */
+    private fun ensureHceRegistered(event: String) {
+        val adapter = nfcAdapter ?: return
+        try {
+            val cardEmulation = CardEmulation.getInstance(adapter)
+            val component = ComponentName(this, NfcCardService::class.java)
+            val aidHex = Apdus.hex(Protocol.AID)
+            val dynamicBefore = runCatching {
+                cardEmulation.getAidsForService(component, CardEmulation.CATEGORY_OTHER)
+            }.fold(
+                onSuccess = { it?.joinToString(",") ?: "null" },
+                onFailure = { "error(${it.javaClass.simpleName})" },
+            )
+            var registerResult: Boolean? = null
+            if (dynamicBefore != aidHex) {
+                registerResult = runCatching {
+                    cardEmulation.registerAidsForService(
+                        component,
+                        CardEmulation.CATEGORY_OTHER,
+                        listOf(aidHex),
+                    )
+                }.getOrElse { e ->
+                    Logs.e(TAG, "HCE registerAidsForService($event) failed", e)
+                    false
+                }
+            }
+            val dynamicAfter = runCatching {
+                cardEmulation.getAidsForService(component, CardEmulation.CATEGORY_OTHER)
+            }.fold(
+                onSuccess = { it?.joinToString(",") ?: "null" },
+                onFailure = { "error(${it.javaClass.simpleName})" },
+            )
+            val preferred = runCatching {
+                cardEmulation.setPreferredService(this, component)
+            }.getOrElse { e ->
+                Logs.e(TAG, "HCE setPreferredService($event) failed", e)
+                false
+            }
+            val selectionMode = runCatching {
+                cardEmulation.getSelectionModeForCategory(CardEmulation.CATEGORY_OTHER)
+            }.getOrDefault(-1)
+            val isDefault = runCatching {
+                cardEmulation.isDefaultServiceForCategory(
+                    component,
+                    CardEmulation.CATEGORY_OTHER,
+                )
+            }.getOrDefault(false)
+            val fgAllowed = runCatching {
+                cardEmulation.categoryAllowsForegroundPreference(CardEmulation.CATEGORY_OTHER)
+            }.getOrDefault(false)
+            Logs.i(
+                TAG,
+                "HCE routing($event): aid=$aidHex dynamicBefore=$dynamicBefore " +
+                    "registerResult=${registerResult ?: "skipped"} dynamicAfter=$dynamicAfter " +
+                    "preferredSet=$preferred selectionMode=$selectionMode isDefault=$isDefault " +
+                    "fgAllowed=$fgAllowed",
+            )
+            if (!preferred) {
+                Logs.w(
+                    TAG,
+                    "HCE preferred service rejected by system: $component; " +
+                        "requires activity resumed/focused and may be blocked by OEM NFC policy",
+                )
+            }
+        } catch (e: RuntimeException) {
+            Logs.e(TAG, "HCE routing setup($event) failed", e)
+        }
     }
 
     /**
@@ -209,6 +290,25 @@ class MainActivity : ComponentActivity() {
             onFailure = { "unreadable(${it.javaClass.simpleName})" },
         )
         Logs.i(TAG, "NFC default payment component=$defaultPayment")
+        val roleManager = runCatching { getSystemService(RoleManager::class.java) }.getOrNull()
+        if (roleManager != null) {
+            val walletAvailable = runCatching {
+                roleManager.isRoleAvailable(RoleManager.ROLE_WALLET)
+            }.getOrDefault(false)
+            val walletSelfHeld = runCatching {
+                roleManager.isRoleHeld(RoleManager.ROLE_WALLET)
+            }.getOrDefault(false)
+            val walletHolders = runCatching {
+                roleManager.getRoleHolders(RoleManager.ROLE_WALLET)
+            }.fold(
+                onSuccess = { it.joinToString(",").ifEmpty { "none" } },
+                onFailure = { "unreadable(${it.javaClass.simpleName})" },
+            )
+            Logs.i(
+                TAG,
+                "walletRole: available=$walletAvailable selfHeld=$walletSelfHeld holders=$walletHolders",
+            )
+        }
         try {
             val component = ComponentName(this, NfcCardService::class.java)
             val setting = when (pm.getComponentEnabledSetting(component)) {
@@ -547,7 +647,7 @@ class MainActivity : ComponentActivity() {
         Protocol.SW_TOO_LARGE -> "内容超出对方上限"
         Protocol.SW_BAD_CRC, Protocol.SW_BAD_LENGTH,
         Protocol.SW_BAD_SEQUENCE, Protocol.SW_BAD_STATE -> "交换中断，贴紧重试"
-        0x6A82 -> "对方未响应贴贴（6A82）"
+        0x6A82 -> "对方未响应贴贴（6A82）· 请检查对方 NFC 钱包/HCE 设置"
         else -> "交换失败（SW=" + String.format(Locale.US, "%04X", sw) + "）"
     }
 
