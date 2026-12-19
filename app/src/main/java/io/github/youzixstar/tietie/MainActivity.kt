@@ -821,11 +821,6 @@ class MainActivity : ComponentActivity() {
             setStatus("不能发送空文件", StatusTone.DANGER)
             return
         }
-        if (size > Store.MAX_FILE_SIZE) {
-            Logs.e(TAG, "file pick rejected: size=$size exceeds ${Store.MAX_FILE_SIZE}")
-            setStatus("文件超过 ${formatBytes(Store.MAX_FILE_SIZE)}", StatusTone.DANGER)
-            return
-        }
         val safeName = FileNames.sanitize(meta.first)
         Logs.i(TAG, "file pick accepted: rawName='${meta.first}' safeName='$safeName' size=$size")
         try {
@@ -865,6 +860,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun countStreamBytes(uri: Uri): Long {
+        try {
+            val statSize = contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
+            if (statSize != null && statSize > 0L) return statSize
+        } catch (e: Exception) {
+            Logs.w(TAG, "countStreamBytes stat failed uri=$uri", e)
+        }
         return try {
             contentResolver.openInputStream(uri)?.use { input ->
                 val buffer = ByteArray(64 * 1024)
@@ -873,7 +874,6 @@ class MainActivity : ComponentActivity() {
                     val read = input.read(buffer)
                     if (read < 0) break
                     total += read
-                    if (total > Store.MAX_FILE_SIZE) return Store.MAX_FILE_SIZE + 1
                 }
                 total
             } ?: -1L

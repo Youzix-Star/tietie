@@ -89,9 +89,6 @@ class Store private constructor(context: Context) {
         /** How many received entries are kept on the device. */
         const val MAX_HISTORY = 20
 
-        /** Largest file accepted for sending or receiving. */
-        const val MAX_FILE_SIZE = 512L * 1024 * 1024
-
         /** File chunk size sent per tap, configurable in the top-right menu. */
         const val MIN_CHUNK_KB = 1
         const val MAX_CHUNK_KB = TransferEnvelope.MAX_FILE_CHUNK / 1024
@@ -635,8 +632,20 @@ class Store private constructor(context: Context) {
 
     private fun readUriRange(uriString: String, offset: Long, length: Int): ByteArray? {
         if (length <= 0) return null
+        val uri = Uri.parse(uriString)
+        // 文件型 content URI 可直接 seek 到 offset，避免每次分片都从头 skip（大文件是 O(n²)）。
+        try {
+            resolver.openFileDescriptor(uri, "r")?.let { pfd ->
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+                    input.channel.position(offset)
+                    readExact(input, length)?.let { return it }
+                }
+            }
+        } catch (e: Exception) {
+            Logs.w(TAG, "readUriRange seek failed, fallback to skip: offset=$offset", e)
+        }
         return try {
-            resolver.openInputStream(Uri.parse(uriString))?.use { input ->
+            resolver.openInputStream(uri)?.use { input ->
                 var remainingSkip = offset
                 while (remainingSkip > 0) {
                     val skipped = input.skip(remainingSkip)
@@ -647,14 +656,7 @@ class Store private constructor(context: Context) {
                         remainingSkip--
                     }
                 }
-                val buffer = ByteArray(length)
-                var read = 0
-                while (read < length) {
-                    val count = input.read(buffer, read, length - read)
-                    if (count < 0) break
-                    read += count
-                }
-                if (read == length) buffer else null
+                readExact(input, length)
             }
         } catch (e: Exception) {
             Logs.e(
@@ -664,6 +666,17 @@ class Store private constructor(context: Context) {
             )
             null
         }
+    }
+
+    private fun readExact(input: java.io.InputStream, length: Int): ByteArray? {
+        val buffer = ByteArray(length)
+        var read = 0
+        while (read < length) {
+            val count = input.read(buffer, read, length - read)
+            if (count < 0) break
+            read += count
+        }
+        return if (read == length) buffer else null
     }
 
     private fun newTransferId(): Long {

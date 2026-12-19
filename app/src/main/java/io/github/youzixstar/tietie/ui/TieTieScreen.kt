@@ -891,7 +891,7 @@ private fun OutboxCard(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = if (file != null) formatBytes(file.totalSize) else "最大 512 MiB",
+                    text = if (file != null) formatBytes(file.totalSize) else "不限大小",
                     style = MiuixTheme.textStyles.footnote2,
                     color = colors.onSurfaceSecondary,
                 )
