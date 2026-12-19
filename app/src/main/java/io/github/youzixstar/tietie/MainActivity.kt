@@ -396,10 +396,15 @@ class MainActivity : ComponentActivity() {
             try {
                 val iso = IsoDep.get(tag) ?: throw IOException("tag has no IsoDep technology")
                 isoDep = iso
+                // Some devices return null here even though the SDK 37 stubs mark
+                // these getters @NonNull; reading them directly would make Kotlin's
+                // null check throw before the exchange even starts.
+                val historicalBytes = runCatching { iso.historicalBytes }.getOrNull()
+                val hiLayerResponse = runCatching { iso.hiLayerResponse }.getOrNull()
                 Logs.i(
                     TAG,
-                    "IsoDep acquired historicalBytes=${Apdus.hex(iso.historicalBytes)} " +
-                        "hiLayerResponse=${Apdus.hex(iso.hiLayerResponse)} maxTransceive=${iso.maxTransceiveLength}",
+                    "IsoDep acquired historicalBytes=${Apdus.hex(historicalBytes)} " +
+                        "hiLayerResponse=${Apdus.hex(hiLayerResponse)} maxTransceive=${iso.maxTransceiveLength}",
                 )
                 val connectStart = System.nanoTime()
                 iso.connect()
