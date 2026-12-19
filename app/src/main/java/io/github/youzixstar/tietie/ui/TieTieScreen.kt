@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -69,6 +70,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -286,7 +288,7 @@ private fun TiePage(
     mode: OutboxMode,
     state: TieTieUiState,
     listState: LazyListState,
-    scrollBehavior: MiuixScrollBehavior,
+    scrollBehavior: ScrollBehavior,
     innerPadding: PaddingValues,
     outboxText: String,
     outboxBytes: Int,
@@ -320,7 +322,7 @@ private fun TiePage(
         val incoming = state.incomingFile
         if (incoming != null && !incoming.completed) {
             item(key = "incoming") {
-                IncomingFileCard(incoming = incoming, modifier = Modifier.animateItem())
+                IncomingFileCard(file = incoming, modifier = Modifier.animateItem())
             }
         }
         item(key = "outbox") {
