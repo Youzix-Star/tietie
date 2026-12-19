@@ -1,15 +1,9 @@
 package io.github.youzixstar.tietie.ui
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
+import android.app.Activity
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -51,7 +45,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -64,6 +57,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -115,6 +109,26 @@ import io.github.youzixstar.tietie.formatTime
 import io.github.youzixstar.tietie.protocol.IncomingFile
 import io.github.youzixstar.tietie.protocol.Utf8
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
+import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
+import top.yukonga.miuix.kmp.nav.core.NavKey
+import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
+import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
+import top.yukonga.miuix.kmp.nav.transition.NavTransitions
+
+@Serializable
+private sealed interface TieTieRoute : NavKey {
+    @Serializable
+    data object Main : TieTieRoute
+
+    @Serializable
+    data object About : TieTieRoute
+
+    @Serializable
+    data object Licenses : TieTieRoute
+}
 
 @Composable
 fun TieTieApp(
@@ -136,11 +150,19 @@ fun TieTieApp(
         val isDark = isSystemInDarkTheme()
         val glassStyle = remember(isDark) { GlassDefaults.style(isDark) }
         val pageBackdrop = rememberLayerBackdrop()
-        val saveableState = rememberSaveableStateHolder()
-        var route by rememberSaveable { mutableStateOf("main") }
-
-        BackHandler(enabled = route != "main") {
-            route = if (route == "licenses") "about" else "main"
+        val colors = MiuixTheme.colorScheme
+        val backStack = rememberNavBackStack<TieTieRoute>(TieTieRoute.Main)
+        val activity = LocalContext.current as? Activity
+        val cornerRadius = rememberNavSystemCornerRadius()
+        val navEffects = remember(colors.surface, cornerRadius) {
+            NavDisplayEffects(
+                enableCornerClip = true,
+                cornerClipRadius = cornerRadius,
+                cornerClipMode = NavCornerClipMode.Leading,
+                dimAmount = 0.5f,
+                backdropColor = colors.surface,
+                blockInputDuringTransition = false,
+            )
         }
 
         // 根 Scaffold 只负责承载对话框（GlassDialog 会提升到根宿主），
@@ -150,88 +172,58 @@ fun TieTieApp(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) {
-            AnimatedContent(
-                targetState = route,
+            NavDisplay(
+                backStack = backStack,
                 modifier = Modifier
                     .fillMaxSize()
                     .layerBackdrop(pageBackdrop),
-                transitionSpec = {
-                    val forward = routeDepth(targetState) > routeDepth(initialState)
-                    if (forward) {
-                        // 进入子页：新页面从右侧滑入并淡入，旧页向左轻微退让。
-                        (
-                            slideInHorizontally(
-                                animationSpec = tween(320, easing = FastOutSlowInEasing),
-                            ) { fullWidth -> fullWidth } +
-                                fadeIn(animationSpec = tween(180, delayMillis = 80))
-                            ) togetherWith (
-                            slideOutHorizontally(
-                                animationSpec = tween(320, easing = FastOutSlowInEasing),
-                            ) { fullWidth -> -fullWidth / 5 } +
-                                fadeOut(animationSpec = tween(200))
-                            )
-                    } else {
-                        // 返回上一级：反向滑动，当前页向右退出，上一页从左侧滑回。
-                        (
-                            slideInHorizontally(
-                                animationSpec = tween(320, easing = FastOutSlowInEasing),
-                            ) { fullWidth -> -fullWidth / 5 } +
-                                fadeIn(animationSpec = tween(220))
-                            ) togetherWith (
-                            slideOutHorizontally(
-                                animationSpec = tween(320, easing = FastOutSlowInEasing),
-                            ) { fullWidth -> fullWidth } +
-                                fadeOut(animationSpec = tween(180))
-                            )
-                    }
+                onBack = {
+                    if (backStack.size > 1) backStack.removeLastOrNull() else activity?.finish()
                 },
-                label = "tieTieRoute",
-            ) { currentRoute ->
-                saveableState.SaveableStateProvider(currentRoute) {
-                    when (currentRoute) {
-                        "about" -> AboutScreen(
-                            isDark = isDark,
-                            glassStyle = glassStyle,
-                            onClose = { route = "main" },
-                            onOpenLicenses = { route = "licenses" },
-                        )
-                        "licenses" -> LicenseScreen(
-                            isDark = isDark,
-                            glassStyle = glassStyle,
-                            pageBackdrop = pageBackdrop,
-                            onClose = { route = "about" },
-                        )
-                        else -> TieTieMainScreen(
-                            state = state,
-                            initialOutboxText = initialOutboxText,
-                            isDark = isDark,
-                            glassStyle = glassStyle,
-                            pageBackdrop = pageBackdrop,
-                            onOutboxTextChange = onOutboxTextChange,
-                            onModeSelected = onModeSelected,
-                            onTapAction = onTapAction,
-                            onPickFile = onPickFile,
-                            onClearOutgoingFile = onClearOutgoingFile,
-                            onRestartOutgoingFile = onRestartOutgoingFile,
-                            onClearHistory = onClearHistory,
-                            onOpenFile = onOpenFile,
-                            onShareFile = onShareFile,
-                            onCopyText = onCopyText,
-                            onOpenNfcSettings = onOpenNfcSettings,
-                            onOpenAbout = { route = "about" },
-                        )
-                    }
+                transition = NavTransitions.MiuixDefault,
+                effects = navEffects,
+            ) {
+                entry<TieTieRoute.Main> {
+                    TieTieMainScreen(
+                        state = state,
+                        initialOutboxText = initialOutboxText,
+                        isDark = isDark,
+                        glassStyle = glassStyle,
+                        pageBackdrop = pageBackdrop,
+                        onOutboxTextChange = onOutboxTextChange,
+                        onModeSelected = onModeSelected,
+                        onTapAction = onTapAction,
+                        onPickFile = onPickFile,
+                        onClearOutgoingFile = onClearOutgoingFile,
+                        onRestartOutgoingFile = onRestartOutgoingFile,
+                        onClearHistory = onClearHistory,
+                        onOpenFile = onOpenFile,
+                        onShareFile = onShareFile,
+                        onCopyText = onCopyText,
+                        onOpenNfcSettings = onOpenNfcSettings,
+                        onOpenAbout = { backStack.add(TieTieRoute.About) },
+                    )
+                }
+                entry<TieTieRoute.About> {
+                    AboutScreen(
+                        isDark = isDark,
+                        glassStyle = glassStyle,
+                        pageBackdrop = pageBackdrop,
+                        onClose = { backStack.removeLastOrNull() },
+                        onOpenLicenses = { backStack.add(TieTieRoute.Licenses) },
+                    )
+                }
+                entry<TieTieRoute.Licenses> {
+                    LicenseScreen(
+                        isDark = isDark,
+                        glassStyle = glassStyle,
+                        pageBackdrop = pageBackdrop,
+                        onClose = { backStack.removeLastOrNull() },
+                    )
                 }
             }
         }
     }
-}
-
-/** 主页面 0、关于 1、开源许可 2；用于判断页面切换方向。 */
-private fun routeDepth(route: String): Int = when (route) {
-    "about" -> 1
-    "licenses" -> 2
-    else -> 0
 }
 
 @Composable

@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.aboutlibraries)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -20,8 +21,8 @@ android {
         // Miuix blur/glass requires API 33+ (see miuix-blur AndroidManifest).
         minSdk = 33
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.3.2"
     }
 
     compileOptions {
@@ -76,10 +77,12 @@ dependencies {
     implementation(libs.miuix.material)
     implementation(libs.miuix.blur)
     implementation(libs.miuix.glass)
+    implementation(libs.miuix.nav)
     implementation(libs.miuix.icons.symbol)
 
     implementation(libs.aboutlibraries.core)
     implementation(libs.aboutlibraries.compose.m3)
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
 }

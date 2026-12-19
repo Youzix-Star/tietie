@@ -14,11 +14,11 @@ built on Host Card Emulation (HCE) and NFC reader mode: no network, no
 Bluetooth, no server. The UI is built with Kotlin, Jetpack Compose and Miuix
 (OS4 glass style).
 
-## 当前版本：v0.3.1
+## 当前版本：v0.3.2
 
-v0.3.1 在 v0.3.0 的基础上精简关于页（不再显示「主要贡献者」栏），并为主页面 ↔ 关于页 ↔
-开源许可页之间的切换加入滑动淡入转场。关于页保留 OS3 动态效果背景、Hero 滚动逐级淡出、
-开源许可列表和音符盒彩蛋（音符粒子与三连击跳舞配乐）。
+v0.3.2 的页面切换改用 Miuix 官方导航 `NavDisplay` 的 `MiuixDefault` 转场（屏幕圆角裁剪、
+遮罩与预测性返回），并恢复关于页的「主要贡献者」栏，目前只展示 Youzix_Star 与深度求索两位。
+关于页保留 OS3 动态效果背景、Hero 滚动逐级淡出、开源许可列表和音符盒彩蛋。
 
 v0.2.0 在 v0.1 的数据链路之上，做了三件事：
 
@@ -83,8 +83,8 @@ Android 从 9 开始弃用 Android Beam，从 10 开始彻底移除。系统不�
 - 兼容 v0.1 旧版纯文本对端：旧版发来的原始 UTF-8 文本会按文字消息接收。
 - 界面为 Miuix OS4 glass 风格：玻璃顶栏、分段标签、玻璃卡片、玻璃对话框与圆形玻璃主按钮，
   跟随系统深浅色；在支持 RenderEffect 的设备上启用模糊 / 折射效果。
-- 关于页沿用「一中帮」的设计：OS3 动态效果背景、Hero 滚动逐级淡出、开源许可列表；
-  点击音符盒有音符粒子彩蛋，连点三下触发角色跳舞配乐。
+- 关于页沿用「一中帮」的设计：OS3 动态效果背景、Hero 滚动逐级淡出、主要贡献者墙（Youzix_Star
+  与深度求索）、开源许可列表；点击音符盒有音符粒子彩蛋，连点三下触发角色跳舞配乐。
 - 不需要网络、蓝牙或服务器；安装包不申请 `INTERNET` 权限（「检查更新」只是在浏览器打开
   GitHub Releases 页面）。
 - 本地保存最近收到的内容（最多 20 条），可清空；清空会同时删除收到的文件和接收进度。
@@ -120,6 +120,7 @@ Store（SharedPreferences + FileAssembler）        Store（SharedPreferences + 
 | [`app/src/main/java/.../ui/TieTieScreen.kt`](app/src/main/java/io/github/youzixstar/tietie/ui/TieTieScreen.kt) | Compose + Miuix OS4 glass 界面：玻璃顶栏 / 分段标签 / 卡片 / 对话框 / 圆形主按钮 |
 | [`app/src/main/java/.../ui/TieTieTheme.kt`](app/src/main/java/io/github/youzixstar/tietie/ui/TieTieTheme.kt) | Miuix 主题（Monet 动态取色，跟随系统深浅色） |
 | [`app/src/main/java/.../ui/AboutScreen.kt`](app/src/main/java/io/github/youzixstar/tietie/ui/AboutScreen.kt) | 关于页：OS3 动态效果背景、Hero、信息卡片、开源许可入口与彩蛋宿主 |
+| [`app/src/main/java/.../ui/ContributorWall.kt`](app/src/main/java/io/github/youzixstar/tietie/ui/ContributorWall.kt) | 蜂窝贡献者墙：拖拽、双指缩放、惯性回弹与点按详情（改编自 Duck-Detector，Apache-2.0） |
 | [`app/src/main/java/.../ui/LicenseScreen.kt`](app/src/main/java/io/github/youzixstar/tietie/ui/LicenseScreen.kt) | 开源许可页（aboutLibraries 自动收集依赖与许可证全文） |
 | [`app/src/main/java/.../ui/egg/`](app/src/main/java/io/github/youzixstar/tietie/ui/egg) | 音符盒彩蛋：果冻曲线、Minecraft 音符粒子与角色跳舞配乐 |
 | [`app/src/main/java/.../MainActivity.kt`](app/src/main/java/io/github/youzixstar/tietie/MainActivity.kt) | 界面状态、NFC reader mode、文件选择、打开 / 分享收到文件 |
@@ -172,12 +173,12 @@ JVM 单测用假传输把 `Initiator` 与 `CardSession` 回环起来，覆盖协
 
 ### 发版（打 tag → Release）
 
-1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.3.1` → `0.4.0`，同时把 `versionCode` 加一），提交到 `main`。
+1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.3.2` → `0.4.0`，同时把 `versionCode` 加一），提交到 `main`。
 2. 打 tag 并推送：
 
    ```bash
-   git tag -a v0.3.1 -m "贴贴 v0.3.1"
-   git push origin v0.3.1
+   git tag -a v0.3.2 -m "贴贴 v0.3.2"
+   git push origin v0.3.2
    ```
 
 3. 推送 `v*` tag 会触发 `Build` 工作流：`build` 通过后，`release` job 下载 `tietie-release` artifact，把它重命名为 `tietie-<tag>.apk`，生成 `tietie-<tag>.apk.sha256`，再用 `gh release create` 生成带自动发行说明的 Release。
@@ -222,4 +223,4 @@ v0.1 铺了物理链路，v0.2 加了文件传输与 Miuix OS4 前端。接下�
 
 [MIT](LICENSE) © 2026 Youzix-Star
 
-动态效果背景移植自 [compose-miuix-ui](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）；音符盒彩蛋的果冻曲线移植自 [jiaotan798/friendswine](https://github.com/jiaotan798/friendswine)（已获作者授权用于本彩蛋）。
+关于页的贡献者墙改编自 [eltavine/Duck-Detector-Refactoring](https://github.com/eltavine/Duck-Detector-Refactoring)（Apache-2.0），动态效果背景移植自 [compose-miuix-ui](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）；音符盒彩蛋的果冻曲线移植自 [jiaotan798/friendswine](https://github.com/jiaotan798/friendswine)（已获作者授权用于本彩蛋）。
