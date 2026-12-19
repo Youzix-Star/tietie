@@ -12,6 +12,10 @@
 
 详见 [CHANGELOG.md](CHANGELOG.md)
 
+## 许可证
+
+[GPL-3.0](LICENSE)
+
 ## 相关仓库
 
 [yizhong-bang](https://github.com/Youzix-Star/yizhong-bang)
