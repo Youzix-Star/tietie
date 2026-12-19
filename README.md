@@ -14,7 +14,10 @@ built on Host Card Emulation (HCE) and NFC reader mode: no network, no
 Bluetooth, no server. The UI is built with Kotlin, Jetpack Compose and Miuix
 (OS4 glass style).
 
-## 当前版本：v0.2.0
+## 当前版本：v0.3.0
+
+v0.3.0 在 v0.2.0 的基础上补齐「一中帮」关于页：OS3 动态效果背景、Hero 滚动逐级淡出、
+蜂窝贡献者墙（拖拽 / 缩放 / 点击详情）、开源许可列表，以及音符盒彩蛋（音符粒子与三连击跳舞配乐）。
 
 v0.2.0 在 v0.1 的数据链路之上，做了三件事：
 
@@ -169,12 +172,12 @@ JVM 单测用假传输把 `Initiator` 与 `CardSession` 回环起来，覆盖协
 
 ### 发版（打 tag → Release）
 
-1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.2.0` → `0.3.0`，同时把 `versionCode` 加一），提交到 `main`。
+1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.3.0` → `0.4.0`，同时把 `versionCode` 加一），提交到 `main`。
 2. 打 tag 并推送：
 
    ```bash
-   git tag -a v0.2.0 -m "贴贴 v0.2.0"
-   git push origin v0.2.0
+   git tag -a v0.3.0 -m "贴贴 v0.3.0"
+   git push origin v0.3.0
    ```
 
 3. 推送 `v*` tag 会触发 `Build` 工作流：`build` 通过后，`release` job 下载 `tietie-release` artifact，把它重命名为 `tietie-<tag>.apk`，生成 `tietie-<tag>.apk.sha256`，再用 `gh release create` 生成带自动发行说明的 Release。
