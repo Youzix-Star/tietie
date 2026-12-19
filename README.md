@@ -79,7 +79,10 @@ Android 从 9 开始弃用 Android Beam，从 10 开始彻底移除。系统不�
 - 兼容 v0.1 旧版纯文本对端：旧版发来的原始 UTF-8 文本会按文字消息接收。
 - 界面为 Miuix OS4 glass 风格：玻璃顶栏、分段标签、玻璃卡片、玻璃对话框与圆形玻璃主按钮，
   跟随系统深浅色；在支持 RenderEffect 的设备上启用模糊 / 折射效果。
-- 不需要网络、蓝牙或服务器；安装包不申请 `INTERNET` 权限。
+- 关于页从「一中帮」完整移植：Hero 滚动逐级淡出、蜂窝贡献者墙（拖拽 / 缩放 / 点击详情）、
+  开源许可列表；点击音符盒有音符粒子彩蛋，连点三下触发角色跳舞配乐。
+- 不需要网络、蓝牙或服务器；安装包不申请 `INTERNET` 权限（「检查更新」只是在浏览器打开
+  GitHub Releases 页面）。
 - 本地保存最近收到的内容（最多 20 条），可清空；清空会同时删除收到的文件和接收进度。
 - 所有构建（debug 与 release）共用同一把公开签名，CI 新产物可直接覆盖升级。
 
@@ -112,6 +115,10 @@ Store（SharedPreferences + FileAssembler）        Store（SharedPreferences + 
 | [`app/src/main/java/.../protocol/`](app/src/main/java/io/github/youzixstar/tietie/protocol) | 纯 Kotlin 协议核心：APDU 编解码、分块与 CRC32、卡片状态机、读卡流程、`TTE1` 信封、文件组装与文件名清洗；不依赖 Android，可在 JVM 上单测 |
 | [`app/src/main/java/.../ui/TieTieScreen.kt`](app/src/main/java/io/github/youzixstar/tietie/ui/TieTieScreen.kt) | Compose + Miuix OS4 glass 界面：玻璃顶栏 / 分段标签 / 卡片 / 对话框 / 圆形主按钮 |
 | [`app/src/main/java/.../ui/TieTieTheme.kt`](app/src/main/java/io/github/youzixstar/tietie/ui/TieTieTheme.kt) | Miuix 主题（Monet 动态取色，跟随系统深浅色） |
+| [`app/src/main/java/.../ui/AboutScreen.kt`](app/src/main/java/io/github/youzixstar/tietie/ui/AboutScreen.kt) | 关于页：Hero、信息卡片、开源许可入口与彩蛋宿主 |
+| [`app/src/main/java/.../ui/ContributorWall.kt`](app/src/main/java/io/github/youzixstar/tietie/ui/ContributorWall.kt) | 蜂窝贡献者墙：拖拽、双指缩放、惯性回弹与点按详情（改编自 Duck-Detector，Apache-2.0） |
+| [`app/src/main/java/.../ui/LicenseScreen.kt`](app/src/main/java/io/github/youzixstar/tietie/ui/LicenseScreen.kt) | 开源许可页（aboutLibraries 自动收集依赖与许可证全文） |
+| [`app/src/main/java/.../ui/egg/`](app/src/main/java/io/github/youzixstar/tietie/ui/egg) | 音符盒彩蛋：果冻曲线、Minecraft 音符粒子与角色跳舞配乐 |
 | [`app/src/main/java/.../MainActivity.kt`](app/src/main/java/io/github/youzixstar/tietie/MainActivity.kt) | 界面状态、NFC reader mode、文件选择、打开 / 分享收到文件 |
 | [`app/src/main/java/.../NfcCardService.kt`](app/src/main/java/io/github/youzixstar/tietie/NfcCardService.kt) | HCE 服务：`HostApduService` 驱动 `CardSession` |
 | [`app/src/main/java/.../Store.kt`](app/src/main/java/io/github/youzixstar/tietie/Store.kt) | 出站内容、收到历史、文件发送进度与 `TTE1` 收发 |
@@ -211,3 +218,5 @@ v0.1 铺了物理链路，v0.2 加了文件传输与 Miuix OS4 前端。接下�
 ## License
 
 [MIT](LICENSE) © 2026 Youzix-Star
+
+关于页的贡献者墙改编自 [eltavine/Duck-Detector-Refactoring](https://github.com/eltavine/Duck-Detector-Refactoring)（Apache-2.0）；音符盒彩蛋的果冻曲线移植自 [jiaotan798/friendswine](https://github.com/jiaotan798/friendswine)（已获作者授权用于本彩蛋）。
