@@ -14,7 +14,9 @@ built on Host Card Emulation (HCE) and NFC reader mode: no network, no
 Bluetooth, no server. The UI is built with Kotlin, Jetpack Compose and Miuix
 (OS4 glass style).
 
-## 当前版本：v0.3.2
+## 当前版本：v0.3.3
+
+v0.3.3 修复贡献者详情弹窗里「打开 GitHub」与「关闭」两个按钮紧贴的问题，为按钮之间补上间距。
 
 v0.3.2 的页面切换改用 Miuix 官方导航 `NavDisplay` 的 `MiuixDefault` 转场（屏幕圆角裁剪、
 遮罩与预测性返回），并恢复关于页的「主要贡献者」栏，目前只展示 Youzix_Star 与深度求索两位。
@@ -173,12 +175,12 @@ JVM 单测用假传输把 `Initiator` 与 `CardSession` 回环起来，覆盖协
 
 ### 发版（打 tag → Release）
 
-1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.3.2` → `0.4.0`，同时把 `versionCode` 加一），提交到 `main`。
+1. 把 [`app/build.gradle.kts`](app/build.gradle.kts) 里的 `versionName` 改成要发布的版本（例如 `0.3.3` → `0.4.0`，同时把 `versionCode` 加一），提交到 `main`。
 2. 打 tag 并推送：
 
    ```bash
-   git tag -a v0.3.2 -m "贴贴 v0.3.2"
-   git push origin v0.3.2
+   git tag -a v0.3.3 -m "贴贴 v0.3.3"
+   git push origin v0.3.3
    ```
 
 3. 推送 `v*` tag 会触发 `Build` 工作流：`build` 通过后，`release` job 下载 `tietie-release` artifact，把它重命名为 `tietie-<tag>.apk`，生成 `tietie-<tag>.apk.sha256`，再用 `gh release create` 生成带自动发行说明的 Release。

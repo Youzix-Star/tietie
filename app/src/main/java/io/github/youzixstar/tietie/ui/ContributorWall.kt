@@ -348,7 +348,7 @@ private fun ContributorDialog(
             TextButton(
                 text = "关闭",
                 onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
         }
     }
