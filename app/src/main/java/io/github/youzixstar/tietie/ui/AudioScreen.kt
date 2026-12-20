@@ -1,5 +1,9 @@
 package io.github.youzixstar.tietie.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,50 +12,70 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.youzixstar.tietie.AudioRole
+import io.github.youzixstar.tietie.AudioUiState
 import io.github.youzixstar.tietie.OutboxMode
 import io.github.youzixstar.tietie.StatusTone
+import io.github.youzixstar.tietie.Store
 import io.github.youzixstar.tietie.TieTieUiState
-import io.github.youzixstar.tietie.formatBytes
-import top.yukonga.miuix.kmp.basic.Button
+import io.github.youzixstar.tietie.protocol.Utf8
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Mic
+import top.yukonga.miuix.kmp.icon.symbol.SoundWave
 import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /**
- * 声波传输页：不依赖 NFC，用扬声器 ↔ 麦克风在近距离传文字或小文件。
- * 发送端播放调制语音并等待确认音，接收端持续聆听并回 ACK/NAK。
+ * 声波传输页：结构与主页一致，顶部分段标签 + 横向 Pager 切换「发送 / 接收」，
+ * 发送页直接复用主页的出件卡片修改文字或更换文件，底部悬浮按钮控制收发。
  */
 @Composable
 internal fun AudioScreen(
@@ -59,187 +83,251 @@ internal fun AudioScreen(
     isDark: Boolean,
     glassStyle: GlassStyle,
     pageBackdrop: Backdrop?,
+    onOutboxTextChange: (String) -> Unit,
+    onPickFile: () -> Unit,
+    onClearOutgoingFile: () -> Unit,
+    onRestartOutgoingFile: () -> Unit,
     onRoleChange: (AudioRole) -> Unit,
     onToggle: () -> Unit,
-    onRestartFile: () -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val backdrop = rememberTieTieBackdrop()
-    val listState = rememberLazyListState()
+    val contentBackdrop = rememberTieTieBackdrop()
+    val scrollBehavior = MiuixScrollBehavior()
+    val sendListState = rememberLazyListState()
+    val receiveListState = rememberLazyListState()
+    val pagerState = rememberPagerState(
+        initialPage = if (state.audio.role == AudioRole.RECEIVE) 1 else 0,
+        pageCount = { 2 },
+    )
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     val haptic = LocalHapticFeedback.current
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val audio = state.audio
-    // 管理器状态是唯一事实来源；运行中角色切换按钮不生效。
-    val role = audio.role
+    val outboxBytes = remember(state.outboxText) { Utf8.byteLength(state.outboxText) }
+    val canSend = when (state.outboxMode) {
+        OutboxMode.TEXT -> outboxBytes > 0
+        OutboxMode.FILE -> state.outgoingFile != null && !state.outgoingFile.completed
+    }
+
+    val canScrollBackward by remember(pagerState, sendListState, receiveListState, scrollBehavior) {
+        derivedStateOf {
+            val active = if (pagerState.currentPage == 0) sendListState else receiveListState
+            active.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f
+        }
+    }
+
+    // 滑动停稳后写回角色；运行中不允许切换。
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            val role = if (page == 1) AudioRole.RECEIVE else AudioRole.SEND
+            if (role != state.audio.role) onRoleChange(role)
+            if (page == 1) focusManager.clearFocus()
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdropIfAvailable(backdrop),
-        ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                GlassTopAppBar(
+                    title = "声波传输",
+                    isContentScrolled = canScrollBackward,
+                    expandable = false,
+                    progressiveBlur = true,
+                    backdrop = contentBackdrop,
+                    scrollBehavior = scrollBehavior,
+                    style = glassStyle,
+                    navigationIcon = {
+                        GlassIconButton(onClick = onClose) {
+                            Icon(
+                                imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
+                                contentDescription = "返回",
+                                modifier = Modifier.size(24.dp),
+                                tint = colors.onSurface,
+                            )
+                        }
+                    },
+                    bottomContent = {
+                        val tabs = listOf("发送", "接收")
+                        val onSelectTab: (Int) -> Unit = { index ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (!audio.running) {
+                                if (index == 1) focusManager.clearFocus()
+                                scope.launch { pagerState.animateScrollToPage(index) }
+                                onRoleChange(if (index == 1) AudioRole.RECEIVE else AudioRole.SEND)
+                            }
+                        }
+                        val tabModifier = Modifier
+                            .padding(horizontal = 24.dp)
+                            .padding(top = 2.dp, bottom = 12.dp)
+                        if (contentBackdrop != null) {
+                            GlassSegmentedTabRow(
+                                tabs = tabs,
+                                selectedIndex = pagerState.currentPage,
+                                onSelect = onSelectTab,
+                                backdrop = contentBackdrop,
+                                style = glassStyle,
+                                modifier = tabModifier,
+                            )
+                        } else {
+                            TabRow(
+                                tabs = tabs,
+                                selectedTabIndex = pagerState.currentPage,
+                                onTabSelected = onSelectTab,
+                                modifier = tabModifier,
+                            )
+                        }
+                    },
+                )
+            },
+            bottomBar = {
+                AudioActionBar(
+                    role = audio.role,
+                    running = audio.running,
+                    enabled = if (audio.role == AudioRole.RECEIVE) true else audio.running || canSend,
+                    style = glassStyle,
+                    backdrop = contentBackdrop,
+                    onToggle = onToggle,
+                )
+            },
+        ) { innerPadding ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (isDark) Color(0xFF0D0D0F) else Color.White),
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = statusTop + 64.dp),
+                    .layerBackdropIfAvailable(contentBackdrop),
             ) {
-                val tabs = listOf("发送", "接收")
-                val selectedIndex = if (role == AudioRole.RECEIVE) 1 else 0
-                val onSelect: (Int) -> Unit = { index ->
-                    if (!audio.running) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onRoleChange(if (index == 1) AudioRole.RECEIVE else AudioRole.SEND)
-                    }
-                }
-                val tabModifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                if (backdrop != null) {
-                    GlassSegmentedTabRow(
-                        tabs = tabs,
-                        selectedIndex = selectedIndex,
-                        onSelect = onSelect,
-                        backdrop = backdrop,
-                        style = glassStyle,
-                        modifier = tabModifier,
-                    )
-                } else {
-                    TabRow(
-                        tabs = tabs,
-                        selectedTabIndex = selectedIndex,
-                        onTabSelected = onSelect,
-                        modifier = tabModifier,
-                    )
-                }
-
-                LazyColumn(
-                    state = listState,
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .overScrollVertical(),
-                    contentPadding = PaddingValues(
-                        start = 12.dp,
-                        end = 12.dp,
-                        top = 6.dp,
-                        bottom = 32.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    item(key = "intro") {
-                        GlassCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = 24.dp,
-                            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                        ) {
-                            Text(
-                                text = "4-FSK 声波",
-                                style = MiuixTheme.textStyles.subtitle,
-                                color = colors.onSurface,
-                            )
-                        }
-                    }
-
-                    item(key = "panel") {
-                        if (role == AudioRole.SEND) {
-                            SendPanel(
-                                state = state,
-                                onToggle = onToggle,
-                                onRestartFile = onRestartFile,
-                            )
-                        } else {
-                            ReceivePanel(
-                                state = state,
-                                onToggle = onToggle,
-                            )
-                        }
+                        .fillMaxSize()
+                        .background(if (isDark) Color(0xFF0D0D0F) else Color.White),
+                )
+                HorizontalPager(
+                    state = pagerState,
+                    userScrollEnabled = !audio.running,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    if (page == 0) {
+                        AudioSendPage(
+                            state = state,
+                            listState = sendListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            outboxBytes = outboxBytes,
+                            onOutboxTextChange = onOutboxTextChange,
+                            onPickFile = onPickFile,
+                            onClearOutgoingFile = onClearOutgoingFile,
+                            onRestartOutgoingFile = onRestartOutgoingFile,
+                        )
+                    } else {
+                        AudioReceivePage(
+                            state = state,
+                            listState = receiveListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                        )
                     }
                 }
             }
         }
-
-        GlassTopAppBar(
-            title = "声波传输",
-            isContentScrolled = listState.firstVisibleItemIndex > 0,
-            expandable = false,
-            progressiveBlur = true,
-            backdrop = backdrop,
-            style = glassStyle,
-            navigationIcon = {
-                GlassIconButton(onClick = onClose) {
-                    Icon(
-                        imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
-                        contentDescription = "返回",
-                        modifier = Modifier.size(24.dp),
-                        tint = colors.onSurface,
-                    )
-                }
-            },
-        )
     }
 }
 
 @Composable
-private fun AudioStatusBlock(state: TieTieUiState) {
-    val colors = MiuixTheme.colorScheme
-    val audio = state.audio
-    if (audio.statusText.isNotEmpty()) {
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = audio.statusText,
-            style = MiuixTheme.textStyles.body2,
-            color = when (audio.statusTone) {
-                StatusTone.ACCENT -> colors.primary
-                StatusTone.DANGER -> colors.error
-                else -> colors.onSurfaceSecondary
-            },
-        )
-    }
-    if (audio.running) {
-        val detail = buildString {
-            if (audio.frameCount > 0) {
-                append("第 ${audio.frameIndex}/${audio.frameCount} 帧")
-            } else if (audio.frameIndex > 0) {
-                append("已完成 ${audio.frameIndex} 帧")
-            }
-            if (audio.retries > 0) {
-                if (isNotEmpty()) append(" · ")
-                append("重试 ${audio.retries} 次")
-            }
+private fun AudioSendPage(
+    state: TieTieUiState,
+    listState: LazyListState,
+    scrollBehavior: ScrollBehavior,
+    innerPadding: PaddingValues,
+    outboxBytes: Int,
+    onOutboxTextChange: (String) -> Unit,
+    onPickFile: () -> Unit,
+    onClearOutgoingFile: () -> Unit,
+    onRestartOutgoingFile: () -> Unit,
+) {
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .overScrollVertical()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = innerPadding.calculateTopPadding() + 8.dp,
+            bottom = innerPadding.calculateBottomPadding() + 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "status") {
+            AudioStatusCard(state = state)
         }
-        if (detail.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = detail,
-                style = MiuixTheme.textStyles.footnote2,
-                color = colors.onSurfaceSecondary,
+        item(key = "outbox") {
+            OutboxCard(
+                mode = state.outboxMode,
+                outboxText = state.outboxText,
+                outboxBytes = outboxBytes,
+                file = state.outgoingFile,
+                onTextChange = { raw ->
+                    onOutboxTextChange(Utf8.truncate(raw, Store.MAX_TEXT_BYTES))
+                },
+                onPickFile = onPickFile,
+                onClearFile = onClearOutgoingFile,
+                onRestartFile = onRestartOutgoingFile,
+                editable = !state.audio.running,
             )
         }
     }
 }
 
 @Composable
-private fun SendPanel(
+private fun AudioReceivePage(
     state: TieTieUiState,
-    onToggle: () -> Unit,
-    onRestartFile: () -> Unit,
+    listState: LazyListState,
+    scrollBehavior: ScrollBehavior,
+    innerPadding: PaddingValues,
 ) {
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .overScrollVertical()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = innerPadding.calculateTopPadding() + 8.dp,
+            bottom = innerPadding.calculateBottomPadding() + 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "status") {
+            AudioStatusCard(state = state)
+        }
+        val incoming = state.incomingFile
+        if (incoming != null && !incoming.completed) {
+            item(key = "incoming") {
+                IncomingFileCard(file = incoming, modifier = Modifier.animateItem())
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioStatusCard(state: TieTieUiState) {
     val colors = MiuixTheme.colorScheme
     val audio = state.audio
-    val mode = state.outboxMode
-    val file = state.outgoingFile
-    val outboxBytes = state.outboxText.toByteArray(Charsets.UTF_8).size
-    val canSend = when (mode) {
-        OutboxMode.TEXT -> outboxBytes > 0
-        OutboxMode.FILE -> file != null && !file.completed
-    }
-
+    val dotColor by animateColorAsState(
+        targetValue = when (audio.statusTone) {
+            StatusTone.ACCENT -> colors.primary
+            StatusTone.DANGER -> colors.error
+            StatusTone.NEUTRAL -> colors.onSurfaceSecondary
+        },
+        animationSpec = tween(220),
+        label = "audioStatusDot",
+    )
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 24.dp,
@@ -247,179 +335,130 @@ private fun SendPanel(
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .background(dotColor, CircleShape),
+                )
+                Spacer(Modifier.width(10.dp))
                 Text(
-                    text = if (mode == OutboxMode.TEXT) "待发送的文字" else "待发送的文件",
+                    text = "4-FSK 声波",
                     style = MiuixTheme.textStyles.subtitle,
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = if (mode == OutboxMode.TEXT) {
-                        "$outboxBytes 字节"
-                    } else {
-                        file?.let { formatBytes(it.totalSize) } ?: "未选择"
-                    },
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colors.onSurfaceSecondary,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-
-            if (mode == OutboxMode.TEXT) {
-                if (outboxBytes == 0) {
+                val detail = audioDetail(audio)
+                if (detail.isNotEmpty()) {
                     Text(
-                        text = "先回主页「文字」页输入内容",
-                        style = MiuixTheme.textStyles.body2,
-                        color = colors.onSurfaceSecondary,
-                    )
-                } else {
-                    Text(
-                        text = state.outboxText,
-                        style = MiuixTheme.textStyles.body1,
-                        color = colors.onSurface,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            } else {
-                if (file == null) {
-                    Text(
-                        text = "先回主页「文件」页选择文件",
-                        style = MiuixTheme.textStyles.body2,
-                        color = colors.onSurfaceSecondary,
-                    )
-                } else {
-                    Text(
-                        text = file.name,
-                        style = MiuixTheme.textStyles.body1,
-                        color = colors.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    val fraction = if (file.totalSize > 0) {
-                        (file.sentOffset.toFloat() / file.totalSize.toFloat()).coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
-                    ProgressBar(fraction = fraction)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = if (file.completed) {
-                            "已全部发送"
-                        } else {
-                            "已发送 ${formatBytes(file.sentOffset)} / ${formatBytes(file.totalSize)} · " +
-                                "${(fraction * 100).toInt()}%"
-                        },
+                        text = detail,
                         style = MiuixTheme.textStyles.footnote2,
-                        color = if (file.completed) colors.primary else colors.onSurfaceSecondary,
+                        color = colors.onSurfaceSecondary,
                     )
                 }
             }
-
-            Spacer(Modifier.height(14.dp))
-            Button(
-                onClick = onToggle,
-                enabled = audio.running || canSend,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = if (audio.running) "停止发送" else "开始发送",
-                    style = MiuixTheme.textStyles.button,
-                )
-            }
-            if (mode == OutboxMode.FILE && file != null && !audio.running) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        text = "从头发送",
-                        onClick = onRestartFile,
+            if (audio.statusText.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Crossfade(
+                    targetState = audio.statusText,
+                    animationSpec = tween(160),
+                    label = "audioStatusText",
+                ) { text ->
+                    Text(
+                        text = text,
+                        style = MiuixTheme.textStyles.body2,
+                        color = when (audio.statusTone) {
+                            StatusTone.ACCENT -> colors.primary
+                            StatusTone.DANGER -> colors.error
+                            else -> colors.onSurfaceSecondary
+                        },
                     )
                 }
             }
-            AudioStatusBlock(state = state)
         }
     }
 }
 
+private fun audioDetail(audio: AudioUiState): String {
+    val parts = ArrayList<String>()
+    if (audio.frameCount > 0) {
+        parts += "${audio.frameIndex}/${audio.frameCount} 帧"
+    } else if (audio.frameIndex > 0) {
+        parts += "${audio.frameIndex} 帧"
+    }
+    if (audio.retries > 0) parts += "重试 ${audio.retries}"
+    return parts.joinToString(" · ")
+}
+
 @Composable
-private fun ReceivePanel(
-    state: TieTieUiState,
+private fun AudioActionBar(
+    role: AudioRole,
+    running: Boolean,
+    enabled: Boolean,
+    style: GlassStyle,
+    backdrop: Backdrop?,
     onToggle: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val audio = state.audio
-    val incoming = state.incomingFile
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 24.dp,
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    val haptic = LocalHapticFeedback.current
+    val fillColor by animateColorAsState(
+        targetValue = if (running) colors.surfaceContainerHigh else colors.primary,
+        animationSpec = tween(200),
+        label = "audioFabFill",
+    )
+    val fabAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.55f,
+        animationSpec = tween(180),
+        label = "audioFabAlpha",
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(top = 6.dp, bottom = 14.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Column {
-            Text(
-                text = "接收",
-                style = MiuixTheme.textStyles.subtitle,
-                color = colors.onSurface,
-            )
-            if (incoming != null && !incoming.completed) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = incoming.name,
-                    style = MiuixTheme.textStyles.body1,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(8.dp))
-                val fraction = if (incoming.totalSize > 0) {
-                    (incoming.receivedOffset.toFloat() / incoming.totalSize.toFloat())
-                        .coerceIn(0f, 1f)
-                } else {
-                    0f
+        GlassFloatingActionButton(
+            onClick = {
+                if (enabled) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggle()
                 }
-                ProgressBar(fraction = fraction)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${formatBytes(incoming.receivedOffset)} / ${formatBytes(incoming.totalSize)} · " +
-                        "${(fraction * 100).toInt()}%",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colors.onSurfaceSecondary,
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            Button(
-                onClick = onToggle,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = if (audio.running) "停止聆听" else "开始聆听",
-                    style = MiuixTheme.textStyles.button,
-                )
-            }
-            AudioStatusBlock(state = state)
-            val latest = state.history.firstOrNull()
-            if (latest != null && !audio.running && audio.statusText.isNotEmpty() &&
-                latest.kind == io.github.youzixstar.tietie.HistoryKind.TEXT && latest.text.isNotEmpty()
-            ) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "最近收到：",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onSurfaceSecondary,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = latest.text,
-                    style = MiuixTheme.textStyles.body1,
-                    color = colors.onSurface,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.Normal,
-                )
-            }
-        }
+            },
+            modifier = Modifier.alpha(fabAlpha),
+            backdrop = backdrop,
+            style = style,
+            size = 82.dp,
+            fill = fillColor,
+            content = {
+                val contentColor = if (running) colors.onSurface else colors.onPrimary
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = when {
+                            running -> MiuixIcons.Symbol.Close1.toImageVector()
+                            role == AudioRole.RECEIVE -> MiuixIcons.Symbol.Mic.toImageVector()
+                            else -> MiuixIcons.Symbol.SoundWave.toImageVector()
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        tint = contentColor,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = when {
+                            running -> "停止"
+                            role == AudioRole.RECEIVE -> "聆听"
+                            else -> "发送"
+                        },
+                        color = contentColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            },
+        )
     }
 }

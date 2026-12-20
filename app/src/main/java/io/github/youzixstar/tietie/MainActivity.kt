@@ -152,8 +152,10 @@ class MainActivity : ComponentActivity() {
             } else {
                 TieTieApp(
                 state = uiState,
-                initialOutboxText = initialOutboxText,
-                onOutboxTextChange = { text -> store.setOutbox(text) },
+                onOutboxTextChange = { text ->
+                    store.setOutbox(text)
+                    uiState = uiState.copy(outboxText = text)
+                },
                 onModeSelected = { mode -> store.setOutboxMode(mode) },
                 onTapAction = { onTapPressed() },
                 onPickFile = { openDocument.launch(arrayOf("*/*")) },

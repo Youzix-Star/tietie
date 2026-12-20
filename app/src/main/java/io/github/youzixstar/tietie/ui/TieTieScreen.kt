@@ -47,7 +47,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -156,7 +155,6 @@ private sealed interface TieTieRoute : NavKey {
 @Composable
 fun TieTieApp(
     state: TieTieUiState,
-    initialOutboxText: String,
     onOutboxTextChange: (String) -> Unit,
     onModeSelected: (OutboxMode) -> Unit,
     onTapAction: () -> Unit,
@@ -229,7 +227,6 @@ fun TieTieApp(
                 entry<TieTieRoute.Main> {
                     TieTieMainScreen(
                         state = state,
-                        initialOutboxText = initialOutboxText,
                         isDark = isDark,
                         glassStyle = glassStyle,
                         pageBackdrop = pageBackdrop,
@@ -256,9 +253,12 @@ fun TieTieApp(
                         isDark = isDark,
                         glassStyle = glassStyle,
                         pageBackdrop = pageBackdrop,
+                        onOutboxTextChange = onOutboxTextChange,
+                        onPickFile = onPickFile,
+                        onClearOutgoingFile = onClearOutgoingFile,
+                        onRestartOutgoingFile = onRestartOutgoingFile,
                         onRoleChange = onAudioRoleChange,
                         onToggle = onAudioToggle,
-                        onRestartFile = onRestartOutgoingFile,
                         onClose = {
                             if (state.audio.running) onAudioToggle()
                             backStack.removeLastOrNull()
@@ -409,7 +409,6 @@ fun TieTieApp(
 @Composable
 private fun TieTieMainScreen(
     state: TieTieUiState,
-    initialOutboxText: String,
     isDark: Boolean,
     glassStyle: GlassStyle,
     pageBackdrop: Backdrop?,
@@ -443,7 +442,7 @@ private fun TieTieMainScreen(
     val haptic = LocalHapticFeedback.current
 
     var showClearDialog by remember { mutableStateOf(false) }
-    var outboxText by rememberSaveable { mutableStateOf(initialOutboxText) }
+    val outboxText = state.outboxText
     val outboxBytes = remember(outboxText) { Utf8.byteLength(outboxText) }
 
     val canScrollBackward by remember(pagerState, textListState, fileListState, scrollBehavior) {
@@ -580,9 +579,7 @@ private fun TieTieMainScreen(
                     outboxText = outboxText,
                     outboxBytes = outboxBytes,
                     onTextChange = { raw ->
-                        val limited = Utf8.truncate(raw, Store.MAX_TEXT_BYTES)
-                        outboxText = limited
-                        onOutboxTextChange(limited)
+                        onOutboxTextChange(Utf8.truncate(raw, Store.MAX_TEXT_BYTES))
                     },
                     onPickFile = onPickFile,
                     onClearOutgoingFile = onClearOutgoingFile,
@@ -883,7 +880,7 @@ internal fun IncomingFileCard(file: IncomingFile, modifier: Modifier = Modifier)
 
 @Suppress("DEPRECATION")
 @Composable
-private fun OutboxCard(
+internal fun OutboxCard(
     mode: OutboxMode,
     outboxText: String,
     outboxBytes: Int,
@@ -892,6 +889,7 @@ private fun OutboxCard(
     onPickFile: () -> Unit,
     onClearFile: () -> Unit,
     onRestartFile: () -> Unit,
+    editable: Boolean = true,
 ) {
     val colors = MiuixTheme.colorScheme
     GlassCard(
@@ -925,6 +923,7 @@ private fun OutboxCard(
                 modifier = Modifier.fillMaxWidth(),
                 label = "输入要发送的文字",
                 useLabelAsPlaceholder = true,
+                enabled = editable,
                 textStyle = MiuixTheme.textStyles.body1,
                 singleLine = false,
                 minLines = 3,
@@ -956,6 +955,7 @@ private fun OutboxCard(
             if (file == null) {
                 Button(
                     onClick = onPickFile,
+                    enabled = editable,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(
@@ -998,6 +998,7 @@ private fun OutboxCard(
                 ) {
                     Button(
                         onClick = onPickFile,
+                        enabled = editable,
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(text = "更换文件", style = MiuixTheme.textStyles.button)
@@ -1006,11 +1007,13 @@ private fun OutboxCard(
                         TextButton(
                             text = "重发",
                             onClick = onRestartFile,
+                            enabled = editable,
                         )
                     }
                     TextButton(
                         text = "移除",
                         onClick = onClearFile,
+                        enabled = editable,
                     )
                 }
             }
