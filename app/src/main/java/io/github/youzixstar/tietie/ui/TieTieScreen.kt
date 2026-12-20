@@ -314,132 +314,111 @@ fun TieTieApp(
                     )
                 },
                 entries = buildList {
-                    if (transferMode == TransferMode.NFC) {
-                        add(
-                            DropdownEntry(
-                                items = listOf(
-                                    DropdownItem(
-                                        text = "单次传输大小",
-                                        summary = "${state.chunkKb} KB / 次",
-                                        children = chunkPresets.map { kb ->
-                                            DropdownItem(
-                                                text = "$kb KB",
-                                                selected = state.chunkKb == kb,
-                                                onClick = { onChunkKbChange(kb) },
-                                            )
-                                        } + listOf(
-                                            DropdownItem(
-                                                text = "自定义…",
-                                                selected = !isPreset,
-                                                onClick = { showCustomChunkDialog = true },
-                                            ),
+                    val pageItems = buildList {
+                        if (transferMode == TransferMode.NFC) {
+                            add(
+                                DropdownItem(
+                                    text = "单次传输大小",
+                                    summary = "${state.chunkKb} KB / 次",
+                                    children = chunkPresets.map { kb ->
+                                        DropdownItem(
+                                            text = "$kb KB",
+                                            selected = state.chunkKb == kb,
+                                            onClick = { onChunkKbChange(kb) },
+                                        )
+                                    } + listOf(
+                                        DropdownItem(
+                                            text = "自定义…",
+                                            selected = !isPreset,
+                                            onClick = { showCustomChunkDialog = true },
                                         ),
                                     ),
                                 ),
-                            ),
-                        )
+                            )
+                        }
+                        if (transferMode == TransferMode.IMAGE && state.imageFax.role == ImageFaxRole.SEND) {
+                            val fax = state.imageFax
+                            val faxEditable = !fax.running && !fax.preparing
+                            val profile = Profiles.byId(fax.profileId)
+                            add(
+                                DropdownItem(
+                                    text = "传输档位",
+                                    summary = "P${profile.id} · ${
+                                        String.format(Locale.US, "%.1f kbps", profile.kbps())
+                                    }",
+                                    enabled = faxEditable,
+                                    children = Profiles.ALL.map { p ->
+                                        DropdownItem(
+                                            text = "P${p.id}",
+                                            summary = p.name.substringAfter(" · "),
+                                            selected = fax.profileId == p.id,
+                                            enabled = faxEditable,
+                                            onClick = { imageFaxActions.onProfileChange(p.id) },
+                                        )
+                                    },
+                                ),
+                            )
+                            add(
+                                DropdownItem(
+                                    text = "灰度",
+                                    summary = if (fax.gray) "开 · JPEG 更小" else "关",
+                                    selected = fax.gray,
+                                    enabled = faxEditable,
+                                    onClick = { imageFaxActions.onGrayChange(!fax.gray) },
+                                ),
+                            )
+                            add(
+                                DropdownItem(
+                                    text = "最大边长",
+                                    summary = "${fax.maxDim} px",
+                                    enabled = faxEditable,
+                                    children = listOf(800, 1024, 1280, 1600).map { dim ->
+                                        DropdownItem(
+                                            text = "$dim px",
+                                            selected = fax.maxDim == dim,
+                                            enabled = faxEditable,
+                                            onClick = { imageFaxActions.onMaxDimChange(dim) },
+                                        )
+                                    },
+                                ),
+                            )
+                        }
+                        if (transferMode == TransferMode.QR && state.qr.role == QrRole.SEND) {
+                            val qr = state.qr
+                            val qrEditable = !qr.running
+                            add(
+                                DropdownItem(
+                                    text = "每帧字节",
+                                    summary = "${qr.frameBytes} B",
+                                    enabled = qrEditable,
+                                    children = QrSettings.FRAME_BYTES_OPTIONS.map { bytes ->
+                                        DropdownItem(
+                                            text = "$bytes B",
+                                            selected = qr.frameBytes == bytes,
+                                            enabled = qrEditable,
+                                            onClick = { qrActions.onFrameBytesChange(bytes) },
+                                        )
+                                    },
+                                ),
+                            )
+                            add(
+                                DropdownItem(
+                                    text = "帧率",
+                                    summary = "${qr.fps} fps",
+                                    enabled = qrEditable,
+                                    children = QrSettings.FPS_OPTIONS.map { fps ->
+                                        DropdownItem(
+                                            text = "$fps fps",
+                                            selected = qr.fps == fps,
+                                            enabled = qrEditable,
+                                            onClick = { qrActions.onFpsChange(fps) },
+                                        )
+                                    },
+                                ),
+                            )
+                        }
                     }
-                    if (transferMode == TransferMode.IMAGE && state.imageFax.role == ImageFaxRole.SEND) {
-                        val fax = state.imageFax
-                        val faxEditable = !fax.running && !fax.preparing
-                        val profile = Profiles.byId(fax.profileId)
-                        add(
-                            DropdownEntry(
-                                items = listOf(
-                                    DropdownItem(
-                                        text = "传输档位",
-                                        summary = "P${profile.id} · ${
-                                            String.format(Locale.US, "%.1f kbps", profile.kbps())
-                                        }",
-                                        enabled = faxEditable,
-                                        children = Profiles.ALL.map { p ->
-                                            DropdownItem(
-                                                text = "P${p.id}",
-                                                summary = p.name.substringAfter(" · "),
-                                                selected = fax.profileId == p.id,
-                                                enabled = faxEditable,
-                                                onClick = { imageFaxActions.onProfileChange(p.id) },
-                                            )
-                                        },
-                                    ),
-                                ),
-                            ),
-                        )
-                        add(
-                            DropdownEntry(
-                                items = listOf(
-                                    DropdownItem(
-                                        text = "灰度",
-                                        summary = if (fax.gray) "开 · JPEG 更小" else "关",
-                                        selected = fax.gray,
-                                        enabled = faxEditable,
-                                        onClick = { imageFaxActions.onGrayChange(!fax.gray) },
-                                    ),
-                                ),
-                            ),
-                        )
-                        add(
-                            DropdownEntry(
-                                items = listOf(
-                                    DropdownItem(
-                                        text = "最大边长",
-                                        summary = "${fax.maxDim} px",
-                                        enabled = faxEditable,
-                                        children = listOf(800, 1024, 1280, 1600).map { dim ->
-                                            DropdownItem(
-                                                text = "$dim px",
-                                                selected = fax.maxDim == dim,
-                                                enabled = faxEditable,
-                                                onClick = { imageFaxActions.onMaxDimChange(dim) },
-                                            )
-                                        },
-                                    ),
-                                ),
-                            ),
-                        )
-                    }
-                    if (transferMode == TransferMode.QR && state.qr.role == QrRole.SEND) {
-                        val qr = state.qr
-                        val qrEditable = !qr.running
-                        add(
-                            DropdownEntry(
-                                items = listOf(
-                                    DropdownItem(
-                                        text = "每帧字节",
-                                        summary = "${qr.frameBytes} B",
-                                        enabled = qrEditable,
-                                        children = QrSettings.FRAME_BYTES_OPTIONS.map { bytes ->
-                                            DropdownItem(
-                                                text = "$bytes B",
-                                                selected = qr.frameBytes == bytes,
-                                                enabled = qrEditable,
-                                                onClick = { qrActions.onFrameBytesChange(bytes) },
-                                            )
-                                        },
-                                    ),
-                                ),
-                            ),
-                        )
-                        add(
-                            DropdownEntry(
-                                items = listOf(
-                                    DropdownItem(
-                                        text = "帧率",
-                                        summary = "${qr.fps} fps",
-                                        enabled = qrEditable,
-                                        children = QrSettings.FPS_OPTIONS.map { fps ->
-                                            DropdownItem(
-                                                text = "$fps fps",
-                                                selected = qr.fps == fps,
-                                                enabled = qrEditable,
-                                                onClick = { qrActions.onFpsChange(fps) },
-                                            )
-                                        },
-                                    ),
-                                ),
-                            ),
-                        )
-                    }
+                    if (pageItems.isNotEmpty()) add(DropdownEntry(items = pageItems))
                     add(
                         DropdownEntry(
                             items = listOf(
@@ -454,23 +433,11 @@ fun TieTieApp(
                                         null
                                     },
                                 ),
-                            ),
-                        ),
-                    )
-                    add(
-                        DropdownEntry(
-                            items = listOf(
                                 DropdownItem(
                                     text = "自动检查更新",
                                     selected = state.autoUpdate,
                                     onClick = { onAutoUpdateChange(!state.autoUpdate) },
                                 ),
-                            ),
-                        ),
-                    )
-                    add(
-                        DropdownEntry(
-                            items = listOf(
                                 DropdownItem(
                                     text = "关于",
                                     summary = "v${BuildConfig.VERSION_NAME}",
