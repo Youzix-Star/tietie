@@ -9,6 +9,7 @@ aboutLibraries = "15.3.0"
 serialization = "1.13.0"
 junit = "4.13.2"
 zxing = "3.5.3"
+zxingcpp = "2.3.0"
 camera = "1.7.0"
 
 [libraries]
@@ -24,6 +25,7 @@ miuix-icons-symbol = { module = "top.yukonga.miuix.kmp:miuix-icons-symbol-androi
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 junit = { module = "junit:junit", version.ref = "junit" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+zxingcpp-android = { module = "io.github.zxing-cpp:android", version.ref = "zxingcpp" }
 androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camera" }
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camera" }
 androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "camera" }

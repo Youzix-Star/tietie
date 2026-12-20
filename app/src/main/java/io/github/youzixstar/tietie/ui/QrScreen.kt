@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.os.SystemClock
 import android.util.Size
@@ -45,6 +46,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -52,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -72,7 +75,6 @@ import io.github.youzixstar.tietie.Store
 import io.github.youzixstar.tietie.TieTieUiState
 import io.github.youzixstar.tietie.Logs
 import io.github.youzixstar.tietie.protocol.Utf8
-import io.github.youzixstar.tietie.qrxfer.QrCodec
 import io.github.youzixstar.tietie.qrxfer.QrSendSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -94,8 +96,8 @@ import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import zxingcpp.BarcodeReader
 import java.util.Locale
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -486,13 +488,17 @@ private fun QrCameraPreview(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = context as? LifecycleOwner
+    val accent = MiuixTheme.colorScheme.primary
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
     }
-    val overlayView = remember { QrOverlayView(context) }
+    val overlayView = remember {
+        QrOverlayView(context).apply { accentColor = accent.toArgb() }
+    }
+    SideEffect { overlayView.accentColor = accent.toArgb() }
     val container = remember {
         FrameLayout(context).apply {
             addView(
@@ -516,11 +522,9 @@ private fun QrCameraPreview(
         var executor: ExecutorService? = null
         var bound = false
         var disposed = false
-        val decoder = QrFrameDecoder(
-            onDecoded = { bytes, bounds, frameWidth, frameHeight ->
-                if (bounds != null) {
-                    overlayView.post { overlayView.setLock(bounds, frameWidth, frameHeight) }
-                }
+        val analyzer = QrFrameAnalyzer(
+            onDecoded = { bytes, corners, frameWidth, frameHeight ->
+                overlayView.post { overlayView.setLock(corners, frameWidth, frameHeight) }
                 onBytes(bytes)
             },
             onStats = onDecoderStats,
@@ -536,8 +540,8 @@ private fun QrCameraPreview(
                 }
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    // Rotate in CameraX's native pipeline instead of a per-frame
-                    // Kotlin pixel loop; the analyzer then only copies the Y plane.
+                    // Rotate in CameraX's native pipeline so zxing-cpp always
+                    // receives an upright Y plane with rotation 0.
                     .setOutputImageRotationEnabled(true)
                     .setResolutionSelector(
                         ResolutionSelector.Builder()
@@ -552,7 +556,7 @@ private fun QrCameraPreview(
                     .build()
                 val exec = Executors.newSingleThreadExecutor()
                 executor = exec
-                analysis.setAnalyzer(exec, QrAnalyzer(decoder))
+                analysis.setAnalyzer(exec, analyzer)
                 if (lifecycleOwner != null) {
                     p.bindToLifecycle(
                         lifecycleOwner,
@@ -571,7 +575,6 @@ private fun QrCameraPreview(
             disposed = true
             runCatching { if (bound) provider?.unbindAll() }
             overlayView.clearLock()
-            decoder.close()
             executor?.shutdownNow()
         }
     }
@@ -581,11 +584,10 @@ private fun QrCameraPreview(
     )
 }
 
-/** Corner brackets around the last decoded QR, fading out after a short loss. */
+/** Corner brackets hugging the last decoded QR, fading out after a short loss. */
 private class QrOverlayView(context: Context) : View(context) {
     private companion object {
         const val FADE_MS = 700L
-        const val BRACKET_COLOR = 0xFF42E8FF.toInt()
     }
 
     private val density = resources.displayMetrics.density
@@ -593,19 +595,28 @@ private class QrOverlayView(context: Context) : View(context) {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        strokeWidth = 7f * density
-        color = BRACKET_COLOR
+        strokeWidth = 8f * density
     }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
         strokeWidth = 3f * density
-        color = BRACKET_COLOR
     }
 
+    private var accent = 0xFF3D5AFE.toInt()
+
+    var accentColor: Int
+        get() = accent
+        set(value) {
+            if (accent != value) {
+                accent = value
+                invalidate()
+            }
+        }
+
     @Volatile
-    private var bounds: QrCodec.Bounds? = null
+    private var corners: FloatArray? = null
 
     @Volatile
     private var frameWidth = 0
@@ -616,8 +627,9 @@ private class QrOverlayView(context: Context) : View(context) {
     @Volatile
     private var lastSeen = 0L
 
-    fun setLock(b: QrCodec.Bounds, fw: Int, fh: Int) {
-        bounds = b
+    fun setLock(newCorners: FloatArray, fw: Int, fh: Int) {
+        if (newCorners.size < 8) return
+        corners = newCorners.copyOf()
         frameWidth = fw
         frameHeight = fh
         lastSeen = SystemClock.uptimeMillis()
@@ -625,18 +637,18 @@ private class QrOverlayView(context: Context) : View(context) {
     }
 
     fun clearLock() {
-        bounds = null
+        corners = null
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
-        val b = bounds ?: return
+        val pts = corners ?: return
         val fw = frameWidth
         val fh = frameHeight
         if (fw <= 0 || fh <= 0 || width <= 0 || height <= 0) return
         val age = SystemClock.uptimeMillis() - lastSeen
         if (age > FADE_MS) {
-            bounds = null
+            corners = null
             return
         }
         val alpha = (1f - age.toFloat() / FADE_MS).coerceIn(0f, 1f)
@@ -644,30 +656,44 @@ private class QrOverlayView(context: Context) : View(context) {
         val scale = maxOf(width.toFloat() / fw, height.toFloat() / fh)
         val offX = (width - fw * scale) / 2f
         val offY = (height - fh * scale) / 2f
-        val pad = 0.06f * maxOf(b.right - b.left, b.bottom - b.top) * scale
-        val left = offX + b.left * scale - pad
-        val top = offY + b.top * scale - pad
-        val right = offX + b.right * scale + pad
-        val bottom = offY + b.bottom * scale + pad
-        val w = right - left
-        val h = bottom - top
-        if (w <= 0f || h <= 0f) return
-        val len = 0.24f * minOf(w, h)
-        val path = Path().apply {
-            moveTo(left, top + len)
-            lineTo(left, top)
-            lineTo(left + len, top)
-            moveTo(right - len, top)
-            lineTo(right, top)
-            lineTo(right, top + len)
-            moveTo(right, bottom - len)
-            lineTo(right, bottom)
-            lineTo(right - len, bottom)
-            moveTo(left + len, bottom)
-            lineTo(left, bottom)
-            lineTo(left, bottom - len)
+        val vx = FloatArray(4)
+        val vy = FloatArray(4)
+        var cx = 0f
+        var cy = 0f
+        for (i in 0 until 4) {
+            vx[i] = offX + pts[i * 2] * scale
+            vy[i] = offY + pts[i * 2 + 1] * scale
+            cx += vx[i]
+            cy += vy[i]
         }
-        glowPaint.alpha = (120f * alpha).toInt().coerceIn(0, 255)
+        cx /= 4f
+        cy /= 4f
+        // Sit slightly outside the code so modules stay uncovered.
+        for (i in 0 until 4) {
+            vx[i] = cx + (vx[i] - cx) * 1.07f
+            vy[i] = cy + (vy[i] - cy) * 1.07f
+        }
+        val path = Path()
+        for (i in 0 until 4) {
+            val j = (i + 1) % 4
+            val k = (i + 3) % 4
+            val x = vx[i]
+            val y = vy[i]
+            val djx = vx[j] - x
+            val djy = vy[j] - y
+            val dkx = vx[k] - x
+            val dky = vy[k] - y
+            val lenJ = kotlin.math.hypot(djx.toDouble(), djy.toDouble()).toFloat()
+            val lenK = kotlin.math.hypot(dkx.toDouble(), dky.toDouble()).toFloat()
+            val len = 0.24f * minOf(lenJ, lenK)
+            if (len <= 0f || lenJ <= 0f || lenK <= 0f) continue
+            path.moveTo(x + djx / lenJ * len, y + djy / lenJ * len)
+            path.lineTo(x, y)
+            path.lineTo(x + dkx / lenK * len, y + dky / lenK * len)
+        }
+        glowPaint.color = accent
+        glowPaint.alpha = (110f * alpha).toInt().coerceIn(0, 255)
+        strokePaint.color = accent
         strokePaint.alpha = (255f * alpha).toInt().coerceIn(0, 255)
         canvas.drawPath(path, glowPaint)
         canvas.drawPath(path, strokePaint)
@@ -675,103 +701,126 @@ private class QrOverlayView(context: Context) : View(context) {
     }
 }
 
-private class QrAnalyzer(private val decoder: QrFrameDecoder) : ImageAnalysis.Analyzer {
-    override fun analyze(image: ImageProxy) {
-        try {
-            decoder.offer(image)
-        } catch (_: Exception) {
-            // Camera frames are disposable; a failed frame is simply skipped.
-        } finally {
-            image.close()
-        }
-    }
-}
-
 /**
- * Copies each camera frame's Y plane once and decodes frames on a small worker
- * pool, dropping frames when every worker is busy. QR streams are a fountain:
- * losing frames costs a little time, blocking the camera costs throughput.
+ * Decodes every camera frame with zxing-cpp's native QR reader on the Y plane
+ * directly (no copy, no Java binarizer). Once locked, only a padded crop
+ * around the last symbol is scanned; full frames are kept as fallback.
  */
-private class QrFrameDecoder(
-    private val onDecoded: (bytes: ByteArray, bounds: QrCodec.Bounds?, width: Int, height: Int) -> Unit,
+private class QrFrameAnalyzer(
+    private val onDecoded: (bytes: ByteArray, corners: FloatArray, width: Int, height: Int) -> Unit,
     private val onStats: (captureFps: Int, decodeFps: Int) -> Unit,
-) {
-    private val workerCount = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 3)
-    private val pool = Executors.newFixedThreadPool(workerCount) { runnable ->
-        Thread(runnable, "tietie-qr-decode").apply { isDaemon = true }
+) : ImageAnalysis.Analyzer {
+    private companion object {
+        const val TRACK_TTL_MS = 1500L
     }
-    private val active = AtomicInteger(0)
-    private val buffers = ArrayBlockingQueue<ByteArray>(workerCount + 1)
+
+    private val reader = BarcodeReader(
+        BarcodeReader.Options(
+            formats = setOf(BarcodeReader.Format.QR_CODE),
+            tryHarder = false,
+            tryRotate = false,
+            tryInvert = false,
+            tryDownscale = false,
+            isPure = false,
+            binarizer = BarcodeReader.Binarizer.LOCAL_AVERAGE,
+            maxNumberOfSymbols = 1,
+            textMode = BarcodeReader.TextMode.PLAIN,
+        ),
+    )
     private val captureCounter = AtomicInteger(0)
     private val decodeCounter = AtomicInteger(0)
     private val statsLock = Any()
+    private var tracked: Rect? = null
+    private var trackedAt = 0L
 
     @Volatile
     private var statsAt = SystemClock.elapsedRealtime()
 
-    @Volatile
-    private var tracked: QrCodec.Bounds? = null
-
-    @Volatile
-    private var trackedAt = 0L
-
-    fun offer(image: ImageProxy) {
-        if (active.get() >= workerCount) return
-        val width = image.width
-        val height = image.height
-        if (width <= 0 || height <= 0) return
-        val size = width * height
-        val buffer = buffers.poll()?.takeIf { it.size == size } ?: ByteArray(size)
+    override fun analyze(image: ImageProxy) {
         try {
-            copyLuminance(image, buffer, width, height)
-        } catch (_: Exception) {
-            buffers.offer(buffer)
-            return
-        }
-        captureCounter.incrementAndGet()
-        publishStats()
-        active.incrementAndGet()
-        try {
-            pool.execute {
-                try {
-                    val now = SystemClock.elapsedRealtime()
-                    val recent = tracked?.takeIf { now - trackedAt <= 1500L }
-                    val crop = expandBounds(recent, width, height)
-                    var decoded = if (crop != null) {
-                        QrCodec.decodeDetailed(buffer, width, height, crop, tryHarder = false)
-                    } else {
-                        null
-                    }
-                    if (decoded == null) {
-                        decoded = QrCodec.decodeDetailed(buffer, width, height, null, tryHarder = true)
-                    }
-                    if (decoded != null) {
-                        decodeCounter.incrementAndGet()
-                        publishStats()
-                        val bounds = decoded.bounds
-                        if (bounds != null) {
-                            tracked = bounds
-                            trackedAt = SystemClock.elapsedRealtime()
-                        }
-                        onDecoded(decoded.bytes, bounds, width, height)
-                    } else if (recent != null && SystemClock.elapsedRealtime() - trackedAt > 1500L) {
-                        tracked = null
-                    }
-                } catch (_: Exception) {
-                    // Keep the worker alive; the next frame will try again.
-                } finally {
-                    buffers.offer(buffer)
-                    active.decrementAndGet()
-                }
+            val width = image.width
+            val height = image.height
+            if (width <= 0 || height <= 0) return
+            captureCounter.incrementAndGet()
+            publishStats()
+            val now = SystemClock.elapsedRealtime()
+            val recent = tracked?.takeIf {
+                now - trackedAt <= TRACK_TTL_MS &&
+                    it.left >= 0 && it.top >= 0 && it.right <= width && it.bottom <= height &&
+                    it.width() > 0 && it.height() > 0
+            }
+            var offsetX = 0
+            var offsetY = 0
+            var found: BarcodeReader.Result? = null
+            if (recent != null) {
+                image.setCropRect(recent)
+                offsetX = recent.left
+                offsetY = recent.top
+                found = firstPayload(reader.read(image))
+            }
+            if (found == null) {
+                image.setCropRect(Rect(0, 0, width, height))
+                offsetX = 0
+                offsetY = 0
+                found = firstPayload(reader.read(image))
+            }
+            val result = found
+            val payload = result?.bytes
+            if (result != null && payload != null && payload.isNotEmpty()) {
+                decodeCounter.incrementAndGet()
+                publishStats()
+                val p = result.position
+                val corners = floatArrayOf(
+                    (p.topLeft.x + offsetX).toFloat(), (p.topLeft.y + offsetY).toFloat(),
+                    (p.topRight.x + offsetX).toFloat(), (p.topRight.y + offsetY).toFloat(),
+                    (p.bottomRight.x + offsetX).toFloat(), (p.bottomRight.y + offsetY).toFloat(),
+                    (p.bottomLeft.x + offsetX).toFloat(), (p.bottomLeft.y + offsetY).toFloat(),
+                )
+                updateTracked(corners, width, height)
+                trackedAt = SystemClock.elapsedRealtime()
+                onDecoded(payload, corners, width, height)
+            } else if (recent != null && SystemClock.elapsedRealtime() - trackedAt > TRACK_TTL_MS) {
+                tracked = null
             }
         } catch (_: Exception) {
-            buffers.offer(buffer)
-            active.decrementAndGet()
+            // A failed frame is simply skipped.
+        } finally {
+            image.close()
         }
     }
 
-    fun close() {
-        pool.shutdownNow()
+    private fun firstPayload(results: List<BarcodeReader.Result>): BarcodeReader.Result? {
+        for (r in results) {
+            val b = r.bytes
+            if (b != null && b.isNotEmpty()) return r
+        }
+        return null
+    }
+
+    private fun updateTracked(corners: FloatArray, width: Int, height: Int) {
+        var minX = corners[0]
+        var maxX = corners[0]
+        var minY = corners[1]
+        var maxY = corners[1]
+        for (i in 1 until 4) {
+            val x = corners[i * 2]
+            val y = corners[i * 2 + 1]
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+        }
+        val w = maxX - minX
+        val h = maxY - minY
+        if (w < 32f || h < 32f) return
+        val marginX = maxOf(12f, w * 0.22f)
+        val marginY = maxOf(12f, h * 0.22f)
+        val left = (minX - marginX).toInt().coerceAtLeast(0)
+        val top = (minY - marginY).toInt().coerceAtLeast(0)
+        val right = (maxX + marginX).toInt().coerceAtMost(width)
+        val bottom = (maxY + marginY).toInt().coerceAtMost(height)
+        if (right - left < 64 || bottom - top < 64) return
+        tracked = Rect(left, top, right, bottom)
     }
 
     /** Sliding ~500 ms window rates, so the UI shows live capture/decode fps. */
@@ -789,42 +838,6 @@ private class QrFrameDecoder(
                 Math.round(captures * 1000f / elapsed),
                 Math.round(decodes * 1000f / elapsed),
             )
-        }
-    }
-
-    private fun expandBounds(bounds: QrCodec.Bounds?, width: Int, height: Int): QrCodec.Bounds? {
-        if (bounds == null) return null
-        val bw = bounds.right - bounds.left
-        val bh = bounds.bottom - bounds.top
-        if (bw <= 0 || bh <= 0) return null
-        val marginX = maxOf(12, (bw * 0.22f).toInt())
-        val marginY = maxOf(12, (bh * 0.22f).toInt())
-        val left = (bounds.left - marginX).coerceAtLeast(0)
-        val top = (bounds.top - marginY).coerceAtLeast(0)
-        val right = (bounds.right + marginX).coerceAtMost(width)
-        val bottom = (bounds.bottom + marginY).coerceAtMost(height)
-        if (right - left < 64 || bottom - top < 64) return null
-        return QrCodec.Bounds(left, top, right, bottom)
-    }
-
-    private fun copyLuminance(image: ImageProxy, out: ByteArray, width: Int, height: Int) {
-        val plane = image.planes[0]
-        val buffer = plane.buffer
-        val rowStride = plane.rowStride
-        val pixelStride = plane.pixelStride
-        if (pixelStride == 1) {
-            for (y in 0 until height) {
-                buffer.position(y * rowStride)
-                buffer.get(out, y * width, width)
-            }
-        } else {
-            for (y in 0 until height) {
-                val rowStart = y * rowStride
-                val outStart = y * width
-                for (x in 0 until width) {
-                    out[outStart + x] = buffer.get(rowStart + x * pixelStride)
-                }
-            }
         }
     }
 }
