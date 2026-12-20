@@ -70,7 +70,7 @@ class AudioTransferManager(
         synchronized(lock) {
             if (state.running) return
             state = state.copy(
-                statusText = "需要麦克风权限才能使用声波传输",
+                statusText = "要给麦克风权限才能用声波传输",
                 statusTone = StatusTone.DANGER,
             )
             emit(state)
@@ -85,7 +85,7 @@ class AudioTransferManager(
             val role = state.role
             state = state.copy(
                 running = true,
-                statusText = if (role == AudioRole.SEND) "准备发送…" else "打开麦克风…",
+                statusText = if (role == AudioRole.SEND) "准备中…" else "正在开麦克风…",
                 statusTone = StatusTone.ACCENT,
                 frameIndex = 0,
                 frameCount = 0,
@@ -140,13 +140,13 @@ class AudioTransferManager(
             }
         } catch (e: AudioLinkException) {
             Logs.e(TAG, "audio link unavailable: ${e.message}", e)
-            finish(gen, e.message ?: "音频不可用", StatusTone.DANGER)
+            finish(gen, e.message ?: "声音用不了", StatusTone.DANGER)
         } catch (e: SecurityException) {
             Logs.e(TAG, "audio permission missing", e)
-            finish(gen, "需要麦克风权限才能使用声波传输", StatusTone.DANGER)
+            finish(gen, "要给麦克风权限才能用声波传输", StatusTone.DANGER)
         } catch (e: Exception) {
             Logs.e(TAG, "audio worker failed", e)
-            finish(gen, "音频出错：${e.javaClass.simpleName}", StatusTone.DANGER)
+            finish(gen, "声音出错了：${e.javaClass.simpleName}", StatusTone.DANGER)
         }
     }
 
@@ -168,7 +168,7 @@ class AudioTransferManager(
                 val text = store.getOutbox()
                 val bytes = text.toByteArray(Charsets.UTF_8)
                 if (bytes.isEmpty()) {
-                    finish(gen, "没有可发送的文字，回主页先输入文字", StatusTone.DANGER)
+                    finish(gen, "主页还没写要发的文字", StatusTone.DANGER)
                     return
                 }
                 val totalFrames = (bytes.size + AudioProtocol.MAX_TEXT_CHUNK - 1) /
@@ -177,7 +177,7 @@ class AudioTransferManager(
                 update(gen) {
                     it.copy(
                         frameCount = totalFrames,
-                        statusText = "共 $totalFrames 帧（${bytes.size} 字节）",
+                        statusText = "要发 $totalFrames 帧（${bytes.size} 字节）",
                     )
                 }
                 for (index in 0 until totalFrames) {
@@ -195,37 +195,37 @@ class AudioTransferManager(
                     seq++
                     update(gen) { it.copy(frameIndex = index + 1) }
                 }
-                finish(gen, "文字发送完成", StatusTone.ACCENT)
+                finish(gen, "文字发完了", StatusTone.ACCENT)
             }
 
             OutboxMode.FILE -> {
                 val initial = store.getOutgoingFile()
                 if (initial == null) {
-                    finish(gen, "没有选择文件，回主页先选择文件", StatusTone.DANGER)
+                    finish(gen, "主页还没选要发的文件", StatusTone.DANGER)
                     return
                 }
                 if (initial.completed) {
-                    finish(gen, "文件已全部发送", StatusTone.ACCENT)
+                    finish(gen, "文件发完了", StatusTone.ACCENT)
                     return
                 }
                 var frames = 0
                 while (!cancelled(gen)) {
                     val file = store.getOutgoingFile()
                     if (file == null) {
-                        finish(gen, "发送的文件已被移除", StatusTone.DANGER)
+                        finish(gen, "要发的文件不见了", StatusTone.DANGER)
                         return
                     }
                     if (file.completed) break
                     val nameBytes = file.name.toByteArray(Charsets.UTF_8).size
                     val maxData = AudioProtocol.maxFileChunk(nameBytes)
                     if (maxData <= 0) {
-                        finish(gen, "文件名过长", StatusTone.DANGER)
+                        finish(gen, "文件名太长了", StatusTone.DANGER)
                         return
                     }
                     val want = minOf(maxData.toLong(), file.totalSize - file.sentOffset).toInt()
                     val data = store.readOutgoingFileBytes(file.sentOffset, want)
                     if (data == null || data.size != want) {
-                        finish(gen, "读取文件失败，请重新选择文件", StatusTone.DANGER)
+                        finish(gen, "读不了这个文件，回主页重挑一个", StatusTone.DANGER)
                         return
                     }
                     val body = AudioProtocol.encodeFileChunk(
@@ -244,7 +244,7 @@ class AudioTransferManager(
                     )
                     if (!ok) return
                     if (!store.advanceOutgoingFileOffset(file.transferId, file.sentOffset, want)) {
-                        finish(gen, "发送进度保存失败", StatusTone.DANGER)
+                        finish(gen, "进度没存上", StatusTone.DANGER)
                         return
                     }
                     seq++
@@ -252,11 +252,11 @@ class AudioTransferManager(
                     update(gen) {
                         it.copy(
                             frameIndex = frames,
-                            statusText = "已发送第 $frames 帧（约 ${file.totalSize} 字节的文件）",
+                            statusText = "已发 $frames 帧（共 ${file.totalSize} 字节）",
                         )
                     }
                 }
-                if (!cancelled(gen)) finish(gen, "文件发送完成", StatusTone.ACCENT)
+                if (!cancelled(gen)) finish(gen, "文件发完了", StatusTone.ACCENT)
             }
         }
     }
@@ -272,11 +272,11 @@ class AudioTransferManager(
         val linkPayload = AudioProtocol.encodeLinkFrame(sessionId, seq, body)
         val pcm = AudioModem.encodeFramePcm(linkPayload)
         while (!cancelled(gen)) {
-            update(gen) { it.copy(statusText = "正在播放 $label", statusTone = StatusTone.ACCENT) }
+            update(gen) { it.copy(statusText = "正在播：$label", statusTone = StatusTone.ACCENT) }
             val played = AudioOutput.play(pcm) { cancelled(gen) }
             if (!played || cancelled(gen)) return false
 
-            update(gen) { it.copy(statusText = "等待对方确认…") }
+            update(gen) { it.copy(statusText = "等对面确认…") }
             val startedNs = System.nanoTime()
             val response = waitControlResponse(gen)
             val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000
@@ -295,7 +295,7 @@ class AudioTransferManager(
                     Logs.w(TAG, "frame seq=$seq NAK, retrying")
                     update(gen) {
                         it.copy(
-                            statusText = "对方要求重发，正在重试（第 ${it.retries + 1} 次）",
+                            statusText = "对面没听清，重发一次（第 ${it.retries + 1} 次）",
                             statusTone = StatusTone.ACCENT,
                             retries = it.retries + 1,
                         )
@@ -307,7 +307,7 @@ class AudioTransferManager(
                     Logs.w(TAG, "frame seq=$seq no response after ${elapsedMs}ms, retrying")
                     update(gen) {
                         it.copy(
-                            statusText = "没有收到确认，正在重试（第 ${it.retries + 1} 次）",
+                            statusText = "没等到回应，重发一次（第 ${it.retries + 1} 次）",
                             statusTone = StatusTone.ACCENT,
                             retries = it.retries + 1,
                         )
@@ -323,11 +323,11 @@ class AudioTransferManager(
     private fun waitControlResponse(gen: Int): AudioControl.Tone? {
         // Let the speaker's own tail and early reflections die down first.
         if (!sleepCancellable(ECHO_GUARD_MS, gen)) return null
-        val record = AudioInput.open() ?: throw AudioLinkException("无法打开麦克风，可能被其他应用占用")
+        val record = AudioInput.open() ?: throw AudioLinkException("麦克风打不开，可能被别的应用占了")
         try {
             record.startRecording()
             if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                throw AudioLinkException("麦克风无法开始录音")
+                throw AudioLinkException("麦克风起不来")
             }
             val detector = AudioControlDetector()
             val buffer = ShortArray(480)
@@ -413,7 +413,7 @@ class AudioTransferManager(
                         store.receiveAudioText(text)
                         update(gen) {
                             it.copy(
-                                statusText = "收到文字（${text.toByteArray(Charsets.UTF_8).size} 字节）",
+                                statusText = "收到文字了（${text.toByteArray(Charsets.UTF_8).size} 字节）",
                                 statusTone = StatusTone.ACCENT,
                             )
                         }
@@ -421,7 +421,7 @@ class AudioTransferManager(
                     } else {
                         update(gen) {
                             it.copy(
-                                statusText = "正在接收文字：$textReceived/$textTotal 字节",
+                                statusText = "正在收文字：$textReceived/$textTotal 字节",
                                 statusTone = StatusTone.ACCENT,
                             )
                         }
@@ -444,9 +444,9 @@ class AudioTransferManager(
                         update(gen) {
                             it.copy(
                                 statusText = if (complete) {
-                                    "文件接收完成：${summary.fileName}"
+                                    "收到文件「${summary.fileName}」"
                                 } else {
-                                    "正在接收文件：${summary.fileName} " +
+                                    "正在收「${summary.fileName}」" +
                                         "${summary.fileReceived}/${summary.fileTotal} 字节"
                                 },
                                 statusTone = StatusTone.ACCENT,
@@ -513,15 +513,15 @@ class AudioTransferManager(
         val record = AudioInput.open()
         if (record == null) {
             controlExecutor.shutdownNow()
-            throw AudioLinkException("无法打开麦克风，可能被其他应用占用")
+            throw AudioLinkException("麦克风打不开，可能被别的应用占了")
         }
         try {
             record.startRecording()
             if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                throw AudioLinkException("麦克风无法开始录音")
+                throw AudioLinkException("麦克风起不来")
             }
             update(gen) {
-                it.copy(statusText = "正在聆听… 请让发送端开始播放", statusTone = StatusTone.ACCENT)
+                it.copy(statusText = "正在听… 让对面点「开始发送」", statusTone = StatusTone.ACCENT)
             }
             Logs.i(TAG, "receiver listening")
             val buffer = ShortArray(960)

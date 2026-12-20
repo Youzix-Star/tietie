@@ -141,21 +141,21 @@ internal fun AudioScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "不用 NFC，用声音传",
+                                    text = "不用 NFC 也能传",
                                     style = MiuixTheme.textStyles.subtitle,
                                     color = colors.onSurface,
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = "一台手机把内容编码成声音从扬声器播放，另一台用麦克风" +
-                                        "听回来。两台手机靠近、扬声器对准麦克风、调大媒体音量。" +
-                                        "约 35–40 字节/秒（1 KB 约 30 秒），适合文字和小文件，不联网。",
+                                    text = "一台手机把要发的东西变成声音放出来，另一台凑近麦克风听。" +
+                                        "手机离近点（10–30 厘米），喇叭对着麦，媒体音量调大。" +
+                                        "速度大概 35–40 字节/秒，1 KB 得等半分钟，传文字和小文件够用，全程不联网。",
                                     style = MiuixTheme.textStyles.body2,
                                     color = colors.onSurfaceSecondary,
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = "步骤：接收端选「接收」并开始聆听 → 发送端选「发送」并开始发送。",
+                                    text = "先让接收端点「开始聆听」，发送端再点「开始发送」。",
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = colors.primary,
                                 )
@@ -265,7 +265,7 @@ private fun SendPanel(
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = if (mode == OutboxMode.TEXT) "待发送的文字" else "待发送的文件",
+                    text = if (mode == OutboxMode.TEXT) "要发的文字" else "要发的文件",
                     style = MiuixTheme.textStyles.subtitle,
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
@@ -274,7 +274,7 @@ private fun SendPanel(
                     text = if (mode == OutboxMode.TEXT) {
                         "$outboxBytes 字节"
                     } else {
-                        file?.let { formatBytes(it.totalSize) } ?: "未选择"
+                        file?.let { formatBytes(it.totalSize) } ?: "还没选"
                     },
                     style = MiuixTheme.textStyles.footnote2,
                     color = colors.onSurfaceSecondary,
@@ -285,7 +285,7 @@ private fun SendPanel(
             if (mode == OutboxMode.TEXT) {
                 if (outboxBytes == 0) {
                     Text(
-                        text = "还没有内容：先回主页在「文字」页输入要发送的文字。",
+                        text = "主页「文字」页还没写东西，先去写点要发的。",
                         style = MiuixTheme.textStyles.body2,
                         color = colors.onSurfaceSecondary,
                     )
@@ -301,7 +301,7 @@ private fun SendPanel(
             } else {
                 if (file == null) {
                     Text(
-                        text = "还没有选择文件：先回主页在「文件」页选择要发送的文件。",
+                        text = "主页「文件」页还没选文件，先去挑一个。",
                         style = MiuixTheme.textStyles.body2,
                         color = colors.onSurfaceSecondary,
                     )
@@ -323,7 +323,7 @@ private fun SendPanel(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = if (file.completed) {
-                            "已全部发送"
+                            "发完了"
                         } else {
                             "已发送 ${formatBytes(file.sentOffset)} / ${formatBytes(file.totalSize)} · " +
                                 "${(fraction * 100).toInt()}%"
@@ -352,12 +352,12 @@ private fun SendPanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(
-                        text = "从头发送",
+                        text = "从头再发",
                         onClick = onRestartFile,
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = "（已发送过的部分会重发）",
+                        text = "（发过的部分会重发）",
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.onSurfaceSecondary,
                     )
@@ -383,13 +383,13 @@ private fun ReceivePanel(
     ) {
         Column {
             Text(
-                text = "正在聆听声波",
+                text = "准备听",
                 style = MiuixTheme.textStyles.subtitle,
                 color = colors.onSurface,
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "先点「开始聆听」，等待对方发送。听到的声音是数据本身，不是故障；中途重启任一端后，发送端需停止再重新开始发送。",
+                text = "先点「开始聆听」，等对方发过来。听到的怪声就是数据本身，不是出故障了。中途哪边重启了，发送端要停下再点一次「开始发送」。",
                 style = MiuixTheme.textStyles.body2,
                 color = colors.onSurfaceSecondary,
             )
@@ -435,7 +435,7 @@ private fun ReceivePanel(
             ) {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "最近收到的文字：",
+                    text = "刚收到的文字：",
                     style = MiuixTheme.textStyles.footnote1,
                     color = colors.onSurfaceSecondary,
                 )
