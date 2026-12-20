@@ -169,6 +169,43 @@ class QrCoreTest {
     }
 
     @Test
+    fun croppedDecodeTracksBoundsWithinFrame() {
+        val bytes = testPayload(1465)
+        val encoded = QrCodec.encode(bytes, null)
+        val (qrLum, qw, qh) = rasterLuminance(encoded, scale = 3)
+        val frameW = 1280
+        val frameH = 960
+        val frame = ByteArray(frameW * frameH) { 0xFF.toByte() }
+        val ox = (frameW - qw) / 2
+        val oy = (frameH - qh) / 2
+        for (y in 0 until qh) {
+            System.arraycopy(qrLum, y * qw, frame, (oy + y) * frameW + ox, qw)
+        }
+        val full = QrCodec.decodeDetailed(frame, frameW, frameH)
+        assertNotNull(full)
+        assertArrayEquals(bytes, full!!.bytes)
+        val bounds = full.bounds
+        assertNotNull(bounds)
+        assertTrue(bounds!!.left >= ox - 4 && bounds.right <= ox + qw + 4)
+        assertTrue(bounds.top >= oy - 4 && bounds.bottom <= oy + qh + 4)
+
+        val marginX = maxOf(12, ((bounds.right - bounds.left) * 0.22f).toInt())
+        val marginY = maxOf(12, ((bounds.bottom - bounds.top) * 0.22f).toInt())
+        val crop = QrCodec.Bounds(
+            (bounds.left - marginX).coerceAtLeast(0),
+            (bounds.top - marginY).coerceAtLeast(0),
+            (bounds.right + marginX).coerceAtMost(frameW),
+            (bounds.bottom + marginY).coerceAtMost(frameH),
+        )
+        val cropped = QrCodec.decodeDetailed(frame, frameW, frameH, crop, tryHarder = false)
+        assertNotNull(cropped)
+        assertArrayEquals(bytes, cropped!!.bytes)
+        val inner = cropped.bounds!!
+        assertTrue(inner.left >= crop.left && inner.top >= crop.top)
+        assertTrue(inner.right <= crop.right && inner.bottom <= crop.bottom)
+    }
+
+    @Test
     fun qrRoundTripPreservesArbitraryBytes() {
         val bytes = testPayload(1465)
         val encoded = QrCodec.encode(bytes, null)

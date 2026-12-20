@@ -88,8 +88,10 @@ import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 class QrActions(
     val onRoleChange: (QrRole) -> Unit,
@@ -467,6 +469,7 @@ private fun QrCameraPreview(
         var executor: ExecutorService? = null
         var bound = false
         var disposed = false
+        val decoder = QrFrameDecoder(onBytes)
         val future = ProcessCameraProvider.getInstance(context)
         val listener = Runnable {
             if (disposed) return@Runnable
@@ -478,6 +481,9 @@ private fun QrCameraPreview(
                 }
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    // Rotate in CameraX's native pipeline instead of a per-frame
+                    // Kotlin pixel loop; the analyzer then only copies the Y plane.
+                    .setOutputImageRotationEnabled(true)
                     .setResolutionSelector(
                         ResolutionSelector.Builder()
                             .setResolutionStrategy(
@@ -491,7 +497,7 @@ private fun QrCameraPreview(
                     .build()
                 val exec = Executors.newSingleThreadExecutor()
                 executor = exec
-                analysis.setAnalyzer(exec, QrAnalyzer(onBytes))
+                analysis.setAnalyzer(exec, QrAnalyzer(decoder))
                 if (lifecycleOwner != null) {
                     p.bindToLifecycle(
                         lifecycleOwner,
@@ -509,6 +515,7 @@ private fun QrCameraPreview(
         onDispose {
             disposed = true
             runCatching { if (bound) provider?.unbindAll() }
+            decoder.close()
             executor?.shutdownNow()
         }
     }
@@ -518,76 +525,115 @@ private fun QrCameraPreview(
     )
 }
 
-private class QrAnalyzer(private val onBytes: (ByteArray) -> Unit) : ImageAnalysis.Analyzer {
+private class QrAnalyzer(private val decoder: QrFrameDecoder) : ImageAnalysis.Analyzer {
     override fun analyze(image: ImageProxy) {
         try {
-            val luminance = extractLuminance(image)
-            val bytes = QrCodec.decode(luminance.first, luminance.second, luminance.third)
-            if (bytes != null) onBytes(bytes)
+            decoder.offer(image)
         } catch (_: Exception) {
             // Camera frames are disposable; a failed frame is simply skipped.
         } finally {
             image.close()
         }
     }
+}
 
-    private fun extractLuminance(image: ImageProxy): Triple<ByteArray, Int, Int> {
+/**
+ * Copies each camera frame's Y plane once and decodes frames on a small worker
+ * pool, dropping frames when every worker is busy. QR streams are a fountain:
+ * losing frames costs a little time, blocking the camera costs throughput.
+ */
+private class QrFrameDecoder(private val onBytes: (ByteArray) -> Unit) {
+    private val workerCount = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 3)
+    private val pool = Executors.newFixedThreadPool(workerCount) { runnable ->
+        Thread(runnable, "tietie-qr-decode").apply { isDaemon = true }
+    }
+    private val active = AtomicInteger(0)
+    private val buffers = ArrayBlockingQueue<ByteArray>(workerCount + 1)
+
+    @Volatile
+    private var tracked: QrCodec.Bounds? = null
+
+    fun offer(image: ImageProxy) {
+        if (active.get() >= workerCount) return
         val width = image.width
         val height = image.height
+        if (width <= 0 || height <= 0) return
+        val size = width * height
+        val buffer = buffers.poll()?.takeIf { it.size == size } ?: ByteArray(size)
+        try {
+            copyLuminance(image, buffer, width, height)
+        } catch (_: Exception) {
+            buffers.offer(buffer)
+            return
+        }
+        active.incrementAndGet()
+        try {
+            pool.execute {
+                try {
+                    val crop = expandBounds(tracked, width, height)
+                    var decoded = if (crop != null) {
+                        QrCodec.decodeDetailed(buffer, width, height, crop, tryHarder = false)
+                    } else {
+                        null
+                    }
+                    if (decoded == null) {
+                        decoded = QrCodec.decodeDetailed(buffer, width, height, null, tryHarder = true)
+                    }
+                    if (decoded != null) {
+                        val bounds = decoded.bounds
+                        if (bounds != null) tracked = bounds
+                        onBytes(decoded.bytes)
+                    }
+                } catch (_: Exception) {
+                    // Keep the worker alive; the next frame will try again.
+                } finally {
+                    buffers.offer(buffer)
+                    active.decrementAndGet()
+                }
+            }
+        } catch (_: Exception) {
+            buffers.offer(buffer)
+            active.decrementAndGet()
+        }
+    }
+
+    fun close() {
+        pool.shutdownNow()
+    }
+
+    private fun expandBounds(bounds: QrCodec.Bounds?, width: Int, height: Int): QrCodec.Bounds? {
+        if (bounds == null) return null
+        val bw = bounds.right - bounds.left
+        val bh = bounds.bottom - bounds.top
+        if (bw <= 0 || bh <= 0) return null
+        val marginX = maxOf(12, (bw * 0.22f).toInt())
+        val marginY = maxOf(12, (bh * 0.22f).toInt())
+        val left = (bounds.left - marginX).coerceAtLeast(0)
+        val top = (bounds.top - marginY).coerceAtLeast(0)
+        val right = (bounds.right + marginX).coerceAtMost(width)
+        val bottom = (bounds.bottom + marginY).coerceAtMost(height)
+        if (right - left < 64 || bottom - top < 64) return null
+        return QrCodec.Bounds(left, top, right, bottom)
+    }
+
+    private fun copyLuminance(image: ImageProxy, out: ByteArray, width: Int, height: Int) {
         val plane = image.planes[0]
         val buffer = plane.buffer
         val rowStride = plane.rowStride
         val pixelStride = plane.pixelStride
-        val src = ByteArray(width * height)
-        for (y in 0 until height) {
-            val rowStart = y * rowStride
-            val outStart = y * width
-            if (pixelStride == 1) {
-                buffer.position(rowStart)
-                buffer.get(src, outStart, width)
-            } else {
+        if (pixelStride == 1) {
+            for (y in 0 until height) {
+                buffer.position(y * rowStride)
+                buffer.get(out, y * width, width)
+            }
+        } else {
+            for (y in 0 until height) {
+                val rowStart = y * rowStride
+                val outStart = y * width
                 for (x in 0 until width) {
-                    src[outStart + x] = buffer.get(rowStart + x * pixelStride)
+                    out[outStart + x] = buffer.get(rowStart + x * pixelStride)
                 }
             }
-        }
-        return when (image.imageInfo.rotationDegrees) {
-            90 -> {
-                val outW = height
-                val outH = width
-                val out = ByteArray(outW * outH)
-                for (y in 0 until height) {
-                    for (x in 0 until width) {
-                        val xd = height - 1 - y
-                        val yd = x
-                        out[yd * outW + xd] = src[y * width + x]
-                    }
-                }
-                Triple(out, outW, outH)
-            }
-            180 -> {
-                val out = ByteArray(width * height)
-                for (y in 0 until height) {
-                    for (x in 0 until width) {
-                        out[(height - 1 - y) * width + (width - 1 - x)] = src[y * width + x]
-                    }
-                }
-                Triple(out, width, height)
-            }
-            270 -> {
-                val outW = height
-                val outH = width
-                val out = ByteArray(outW * outH)
-                for (y in 0 until height) {
-                    for (x in 0 until width) {
-                        val xd = y
-                        val yd = width - 1 - x
-                        out[yd * outW + xd] = src[y * width + x]
-                    }
-                }
-                Triple(out, outW, outH)
-            }
-            else -> Triple(src, width, height)
         }
     }
 }
