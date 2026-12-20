@@ -38,6 +38,8 @@ import androidx.core.content.FileProvider
 import io.github.youzixstar.tietie.audio.AudioTransferManager
 import io.github.youzixstar.tietie.imagefax.ImageFaxManager
 import io.github.youzixstar.tietie.ui.ImageFaxActions
+import io.github.youzixstar.tietie.ui.QrActions
+import io.github.youzixstar.tietie.qrxfer.QrTransferManager
 import io.github.youzixstar.tietie.protocol.Apdus
 import io.github.youzixstar.tietie.protocol.FileEvent
 import io.github.youzixstar.tietie.protocol.FileNames
@@ -130,6 +132,21 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    private lateinit var qrManager: QrTransferManager
+    private lateinit var qrActions: QrActions
+    private var pendingQrStart = false
+
+    private val cameraPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!pendingQrStart) return@registerForActivityResult
+            pendingQrStart = false
+            if (granted) {
+                qrManager.start()
+            } else {
+                qrManager.permissionDenied()
+            }
+        }
+
     // ------------------------------------------------------------------ lifecycle
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -144,13 +161,13 @@ class MainActivity : ComponentActivity() {
         audioManager = AudioTransferManager(this, store) { audioState ->
             postUi {
                 uiState = uiState.copy(audio = audioState)
-                keepScreenOn(audioState.running || uiState.imageFax.running || readerActive)
+                keepScreenOn(audioState.running || uiState.imageFax.running || uiState.qr.running || readerActive)
             }
         }
         imageFaxManager = ImageFaxManager(this) { faxState ->
             postUi {
                 uiState = uiState.copy(imageFax = faxState)
-                keepScreenOn(faxState.running || uiState.audio.running || readerActive)
+                keepScreenOn(faxState.running || uiState.audio.running || uiState.qr.running || readerActive)
             }
         }
         imageFaxActions = ImageFaxActions(
@@ -161,6 +178,20 @@ class MainActivity : ComponentActivity() {
             onGrayChange = { gray -> imageFaxManager.setGray(gray) },
             onMaxDimChange = { dim -> imageFaxManager.setMaxDim(dim) },
             onSave = { saveImageFax() },
+        )
+        qrManager = QrTransferManager(this, store) { qrState ->
+            postUi {
+                uiState = uiState.copy(qr = qrState)
+                keepScreenOn(qrState.running || uiState.audio.running || uiState.imageFax.running || readerActive)
+            }
+        }
+        qrActions = QrActions(
+            onRoleChange = { role -> qrManager.setRole(role) },
+            onToggle = { onQrToggle() },
+            onFpsChange = { fps -> qrManager.setFps(fps) },
+            onFrameBytesChange = { bytes -> qrManager.setFrameBytes(bytes) },
+            onQrBytes = { bytes -> qrManager.onFrameBytes(bytes) },
+            sendSession = { qrManager.currentSendSession() },
         )
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         initialOutboxText = store.getOutbox()
@@ -229,6 +260,7 @@ class MainActivity : ComponentActivity() {
                 onAudioRoleChange = { role -> audioManager.setRole(role) },
                 onAudioToggle = { onAudioToggle() },
                 imageFaxActions = imageFaxActions,
+                qrActions = qrActions,
             )
             }
         }
@@ -269,6 +301,7 @@ class MainActivity : ComponentActivity() {
         disableReaderMode()
         audioManager.stop()
         imageFaxManager.stop()
+        qrManager.stop()
         keepScreenOn(false)
         updateRuntime()
     }
@@ -277,6 +310,7 @@ class MainActivity : ComponentActivity() {
         Logs.i(TAG, "onDestroy")
         audioManager.stop()
         imageFaxManager.stop()
+        qrManager.stop()
         store.setTransferListener(null)
         disableReaderMode()
         super.onDestroy()
@@ -561,6 +595,26 @@ class MainActivity : ComponentActivity() {
             Logs.i(TAG, "requesting RECORD_AUDIO permission for image fax role=${fax.role}")
             pendingImageFaxStart = true
             imageFaxPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun onQrToggle() {
+        val qr = uiState.qr
+        if (qr.running) {
+            Logs.i(TAG, "user action: stop qr role=${qr.role}")
+            qrManager.stop()
+            return
+        }
+        val needsCamera = qr.role == QrRole.RECEIVE
+        if (!needsCamera || ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            Logs.i(TAG, "user action: start qr role=${qr.role}")
+            qrManager.start()
+        } else {
+            Logs.i(TAG, "requesting CAMERA permission for qr receive")
+            pendingQrStart = true
+            cameraPermission.launch(Manifest.permission.CAMERA)
         }
     }
 

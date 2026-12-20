@@ -1,0 +1,666 @@
+package io.github.youzixstar.tietie.ui
+
+import android.graphics.drawable.BitmapDrawable
+import android.os.SystemClock
+import android.util.Size
+import android.view.ViewGroup
+import android.widget.ImageView
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import io.github.youzixstar.tietie.HistoryEntry
+import io.github.youzixstar.tietie.OutboxMode
+import io.github.youzixstar.tietie.QrRole
+import io.github.youzixstar.tietie.QrUiState
+import io.github.youzixstar.tietie.StatusTone
+import io.github.youzixstar.tietie.Store
+import io.github.youzixstar.tietie.TieTieUiState
+import io.github.youzixstar.tietie.Logs
+import io.github.youzixstar.tietie.protocol.Utf8
+import io.github.youzixstar.tietie.qrxfer.QrCodec
+import io.github.youzixstar.tietie.qrxfer.QrSendSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
+import top.yukonga.miuix.kmp.basic.TabRow
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Scan
+import top.yukonga.miuix.kmp.icon.symbol.Send
+import top.yukonga.miuix.kmp.material.GlassStyle
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+class QrActions(
+    val onRoleChange: (QrRole) -> Unit,
+    val onToggle: () -> Unit,
+    val onFpsChange: (Int) -> Unit,
+    val onFrameBytesChange: (Int) -> Unit,
+    val onQrBytes: (ByteArray) -> Unit,
+    val sendSession: () -> QrSendSession?,
+)
+
+@Composable
+internal fun QrSendPage(
+    state: TieTieUiState,
+    listState: LazyListState,
+    scrollBehavior: ScrollBehavior,
+    innerPadding: PaddingValues,
+    outboxBytes: Int,
+    backdrop: Backdrop?,
+    glassStyle: GlassStyle,
+    actions: QrActions,
+    onOutboxTextChange: (String) -> Unit,
+    onModeSelected: (OutboxMode) -> Unit,
+    onPickFile: () -> Unit,
+    onClearOutgoingFile: () -> Unit,
+    onRestartOutgoingFile: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
+    val qr = state.qr
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .overScrollVertical()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = innerPadding.calculateTopPadding() + 8.dp,
+            bottom = innerPadding.calculateBottomPadding() + 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "status") {
+            QrStatusCard(qr)
+        }
+        item(key = "mode") {
+            val tabs = listOf("文字", "文件")
+            val selected = if (state.outboxMode == OutboxMode.FILE) 1 else 0
+            val onSelect: (Int) -> Unit = { index ->
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (!qr.running) {
+                    if (index == 1) focusManager.clearFocus()
+                    onModeSelected(if (index == 1) OutboxMode.FILE else OutboxMode.TEXT)
+                }
+            }
+            if (backdrop != null) {
+                GlassSegmentedTabRow(
+                    tabs = tabs,
+                    selectedIndex = selected,
+                    onSelect = onSelect,
+                    backdrop = backdrop,
+                    style = glassStyle,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                TabRow(
+                    tabs = tabs,
+                    selectedTabIndex = selected,
+                    onTabSelected = onSelect,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        item(key = "code") {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 24.dp,
+                insideMargin = PaddingValues(12.dp),
+            ) {
+                val session = if (qr.running && qr.role == QrRole.SEND) actions.sendSession() else null
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (session != null) {
+                        QrFrameView(
+                            session = session,
+                            fps = qr.fps,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(6.dp),
+                        )
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = MiuixIcons.Symbol.Scan.toImageVector(),
+                                contentDescription = null,
+                                modifier = Modifier.size(32.dp),
+                                tint = Color(0xFF888888),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = if (qr.running) "正在准备…" else "点击下方按钮开始发送",
+                                style = MiuixTheme.textStyles.body2,
+                                color = Color(0xFF777777),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "outbox") {
+            OutboxCard(
+                mode = state.outboxMode,
+                outboxText = state.outboxText,
+                outboxBytes = outboxBytes,
+                file = state.outgoingFile,
+                onTextChange = { raw ->
+                    onOutboxTextChange(Utf8.truncate(raw, Store.MAX_TEXT_BYTES))
+                },
+                onPickFile = onPickFile,
+                onClearFile = onClearOutgoingFile,
+                onRestartFile = onRestartOutgoingFile,
+                editable = !qr.running,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun QrReceivePage(
+    state: TieTieUiState,
+    listState: LazyListState,
+    scrollBehavior: ScrollBehavior,
+    innerPadding: PaddingValues,
+    actions: QrActions,
+    onShowClearDialog: () -> Unit,
+    onOpenFile: (HistoryEntry) -> Unit,
+    onShareFile: (HistoryEntry) -> Unit,
+    onCopyText: (String) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val qr = state.qr
+    val scanning = qr.running && qr.role == QrRole.RECEIVE
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .overScrollVertical()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = innerPadding.calculateTopPadding() + 8.dp,
+            bottom = innerPadding.calculateBottomPadding() + 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "status") {
+            QrStatusCard(qr)
+        }
+        item(key = "camera") {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 24.dp,
+                insideMargin = PaddingValues(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(310.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (scanning) {
+                        QrCameraPreview(
+                            onBytes = actions.onQrBytes,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = MiuixIcons.Symbol.Scan.toImageVector(),
+                                contentDescription = null,
+                                modifier = Modifier.size(32.dp),
+                                tint = colors.onSurfaceSecondary,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "点击下方按钮打开相机",
+                                style = MiuixTheme.textStyles.body2,
+                                color = colors.onSurfaceSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "received-header") {
+            SectionHeader(
+                title = "最近收到",
+                action = if (state.history.isNotEmpty()) {
+                    {
+                        TextAction(
+                            text = "清空",
+                            onClick = onShowClearDialog,
+                            color = colors.onSurfaceSecondary,
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+        if (state.history.isEmpty()) {
+            item(key = "empty") {
+                EmptyHistoryCard()
+            }
+        } else {
+            itemsIndexed(
+                items = state.history,
+                key = { index, entry -> "$index-${entry.time}-${entry.kind.key}" },
+            ) { index, entry ->
+                ReceivedCard(
+                    entry = entry,
+                    isLatest = index == 0,
+                    onCopyText = onCopyText,
+                    onOpenFile = onOpenFile,
+                    onShareFile = onShareFile,
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QrStatusCard(qr: QrUiState) {
+    val colors = MiuixTheme.colorScheme
+    val dotColor by animateColorAsState(
+        targetValue = when (qr.statusTone) {
+            StatusTone.ACCENT -> colors.primary
+            StatusTone.DANGER -> colors.error
+            StatusTone.NEUTRAL -> colors.onSurfaceSecondary
+        },
+        animationSpec = tween(220),
+        label = "qrStatusDot",
+    )
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .background(dotColor, CircleShape),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "动态二维码",
+                    style = MiuixTheme.textStyles.subtitle,
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                val detail = when {
+                    qr.role == QrRole.SEND && qr.qrVersion > 0 -> "V${qr.qrVersion} · ${qr.frameBytes} B"
+                    qr.role == QrRole.SEND -> "${qr.frameBytes} B"
+                    else -> ""
+                }
+                if (detail.isNotEmpty()) {
+                    Text(
+                        text = detail,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colors.onSurfaceSecondary,
+                    )
+                }
+            }
+            if (qr.statusText.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Crossfade(
+                    targetState = qr.statusText,
+                    animationSpec = tween(160),
+                    label = "qrStatusText",
+                ) { text ->
+                    Text(
+                        text = text,
+                        style = MiuixTheme.textStyles.body2,
+                        color = when (qr.statusTone) {
+                            StatusTone.ACCENT -> colors.primary
+                            StatusTone.DANGER -> colors.error
+                            else -> colors.onSurfaceSecondary
+                        },
+                    )
+                }
+            }
+            if (qr.role == QrRole.RECEIVE && (qr.running || qr.progress > 0f)) {
+                Spacer(Modifier.height(10.dp))
+                ProgressBar(fraction = qr.progress)
+                if (qr.progressText.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = qr.progressText,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colors.onSurfaceSecondary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QrFrameView(
+    session: QrSendSession,
+    fps: Int,
+    modifier: Modifier,
+) {
+    val holder = remember { arrayOfNulls<ImageView>(1) }
+    LaunchedEffect(session, fps) {
+        var seq = 0L
+        val period = (1000L / fps.coerceAtLeast(1)).coerceAtLeast(16L)
+        while (isActive) {
+            val started = SystemClock.uptimeMillis()
+            val bitmap = withContext(Dispatchers.Default) { session.renderFrame(seq) }
+            seq++
+            val view = holder[0]
+            if (view != null) {
+                view.setImageBitmap(bitmap)
+                (view.drawable as? BitmapDrawable)?.isFilterBitmap = false
+            }
+            val elapsed = SystemClock.uptimeMillis() - started
+            if (elapsed < period) delay(period - elapsed)
+        }
+    }
+    AndroidView(
+        factory = { ctx ->
+            ImageView(ctx).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setBackgroundColor(android.graphics.Color.WHITE)
+                holder[0] = this
+            }
+        },
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun QrCameraPreview(
+    onBytes: (ByteArray) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = context as? LifecycleOwner
+    val previewView = remember {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
+    }
+    DisposableEffect(lifecycleOwner) {
+        var provider: ProcessCameraProvider? = null
+        var executor: ExecutorService? = null
+        var bound = false
+        var disposed = false
+        val future = ProcessCameraProvider.getInstance(context)
+        val listener = Runnable {
+            if (disposed) return@Runnable
+            try {
+                val p = future.get()
+                provider = p
+                val preview = Preview.Builder().build().also {
+                    it.setSurfaceProvider(previewView.surfaceProvider)
+                }
+                val analysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .setResolutionSelector(
+                        ResolutionSelector.Builder()
+                            .setResolutionStrategy(
+                                ResolutionStrategy(
+                                    Size(1280, 960),
+                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                                ),
+                            )
+                            .build(),
+                    )
+                    .build()
+                val exec = Executors.newSingleThreadExecutor()
+                executor = exec
+                analysis.setAnalyzer(exec, QrAnalyzer(onBytes))
+                if (lifecycleOwner != null) {
+                    p.bindToLifecycle(
+                        lifecycleOwner,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
+                        preview,
+                        analysis,
+                    )
+                    bound = true
+                }
+            } catch (e: Exception) {
+                Logs.w("QR", "bind camera failed: ${e.message}")
+            }
+        }
+        future.addListener(listener, ContextCompat.getMainExecutor(context))
+        onDispose {
+            disposed = true
+            runCatching { if (bound) provider?.unbindAll() }
+            executor?.shutdownNow()
+        }
+    }
+    AndroidView(
+        factory = { previewView },
+        modifier = modifier,
+    )
+}
+
+private class QrAnalyzer(private val onBytes: (ByteArray) -> Unit) : ImageAnalysis.Analyzer {
+    override fun analyze(image: ImageProxy) {
+        try {
+            val luminance = extractLuminance(image)
+            val bytes = QrCodec.decode(luminance.first, luminance.second, luminance.third)
+            if (bytes != null) onBytes(bytes)
+        } catch (_: Exception) {
+            // Camera frames are disposable; a failed frame is simply skipped.
+        } finally {
+            image.close()
+        }
+    }
+
+    private fun extractLuminance(image: ImageProxy): Triple<ByteArray, Int, Int> {
+        val width = image.width
+        val height = image.height
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        val src = ByteArray(width * height)
+        for (y in 0 until height) {
+            val rowStart = y * rowStride
+            val outStart = y * width
+            if (pixelStride == 1) {
+                buffer.position(rowStart)
+                buffer.get(src, outStart, width)
+            } else {
+                for (x in 0 until width) {
+                    src[outStart + x] = buffer.get(rowStart + x * pixelStride)
+                }
+            }
+        }
+        return when (image.imageInfo.rotationDegrees) {
+            90 -> {
+                val outW = height
+                val outH = width
+                val out = ByteArray(outW * outH)
+                for (y in 0 until height) {
+                    for (x in 0 until width) {
+                        val xd = height - 1 - y
+                        val yd = x
+                        out[yd * outW + xd] = src[y * width + x]
+                    }
+                }
+                Triple(out, outW, outH)
+            }
+            180 -> {
+                val out = ByteArray(width * height)
+                for (y in 0 until height) {
+                    for (x in 0 until width) {
+                        out[(height - 1 - y) * width + (width - 1 - x)] = src[y * width + x]
+                    }
+                }
+                Triple(out, width, height)
+            }
+            270 -> {
+                val outW = height
+                val outH = width
+                val out = ByteArray(outW * outH)
+                for (y in 0 until height) {
+                    for (x in 0 until width) {
+                        val xd = y
+                        val yd = width - 1 - x
+                        out[yd * outW + xd] = src[y * width + x]
+                    }
+                }
+                Triple(out, outW, outH)
+            }
+            else -> Triple(src, width, height)
+        }
+    }
+}
+
+@Composable
+internal fun QrActionBar(
+    role: QrRole,
+    running: Boolean,
+    enabled: Boolean,
+    style: GlassStyle,
+    backdrop: Backdrop?,
+    onToggle: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val fillColor by animateColorAsState(
+        targetValue = if (running) colors.surfaceContainerHigh else colors.primary,
+        animationSpec = tween(200),
+        label = "qrFabFill",
+    )
+    val fabAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.55f,
+        animationSpec = tween(180),
+        label = "qrFabAlpha",
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlassFloatingActionButton(
+            onClick = {
+                if (enabled) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggle()
+                }
+            },
+            modifier = Modifier.alpha(fabAlpha),
+            backdrop = backdrop,
+            style = style,
+            size = 82.dp,
+            fill = fillColor,
+            content = {
+                val contentColor = if (running) colors.onSurface else colors.onPrimary
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = when {
+                            running -> MiuixIcons.Symbol.Close1.toImageVector()
+                            role == QrRole.RECEIVE -> MiuixIcons.Symbol.Scan.toImageVector()
+                            else -> MiuixIcons.Symbol.Send.toImageVector()
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        tint = contentColor,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = when {
+                            running -> "停止"
+                            role == QrRole.RECEIVE -> "扫描"
+                            else -> "发送"
+                        },
+                        color = contentColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            },
+        )
+    }
+}

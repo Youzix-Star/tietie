@@ -119,6 +119,7 @@ class Store private constructor(context: Context) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val resolver = context.contentResolver
     private val assembler = FileAssembler(context.filesDir)
+    private val receivedDir = File(context.filesDir, "received")
     private val random = SecureRandom()
 
     @Volatile
@@ -625,6 +626,34 @@ class Store private constructor(context: Context) {
     fun receiveAudioText(text: String, now: Long = System.currentTimeMillis()) {
         synchronized(this) { addReceivedTextInternal(text, now) }
         notifyTransferChanged()
+    }
+
+    /** Stores a text message recovered from a dynamic QR stream. */
+    fun receiveOpticalText(text: String, now: Long = System.currentTimeMillis()) {
+        synchronized(this) { addReceivedTextInternal(text, now) }
+        notifyTransferChanged()
+    }
+
+    /** Writes a file recovered from a dynamic QR stream and records it in history. */
+    fun receiveOpticalFile(name: String, bytes: ByteArray, now: Long = System.currentTimeMillis()): HistoryEntry? {
+        val entry = try {
+            if (!receivedDir.exists() && !receivedDir.mkdirs()) return null
+            val target = FileNames.uniqueFile(receivedDir, FileNames.sanitize(name))
+            target.writeBytes(bytes)
+            HistoryEntry(
+                time = now,
+                kind = HistoryKind.FILE,
+                fileName = target.name,
+                fileSize = bytes.size.toLong(),
+                filePath = target.absolutePath,
+            )
+        } catch (e: Exception) {
+            Logs.e(TAG, "receiveOpticalFile failed for '$name'", e)
+            null
+        } ?: return null
+        synchronized(this) { addHistoryEntry(entry) }
+        notifyTransferChanged()
+        return entry
     }
 
     /**

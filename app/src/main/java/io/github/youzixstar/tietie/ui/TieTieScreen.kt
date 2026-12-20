@@ -106,6 +106,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.File
 import top.yukonga.miuix.kmp.icon.symbol.Image
+import top.yukonga.miuix.kmp.icon.symbol.Scan
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.SoundWave
 import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
@@ -124,6 +125,7 @@ import io.github.youzixstar.tietie.ImageFaxRole
 import io.github.youzixstar.tietie.HistoryKind
 import io.github.youzixstar.tietie.NfcIssue
 import io.github.youzixstar.tietie.OutboxMode
+import io.github.youzixstar.tietie.QrRole
 import io.github.youzixstar.tietie.UpdateChecker
 import io.github.youzixstar.tietie.UpdateInfo
 import io.github.youzixstar.tietie.OutgoingFile
@@ -136,6 +138,7 @@ import io.github.youzixstar.tietie.formatTime
 import io.github.youzixstar.tietie.protocol.IncomingFile
 import io.github.youzixstar.tietie.protocol.Protocol
 import io.github.youzixstar.tietie.protocol.Utf8
+import io.github.youzixstar.tietie.qrxfer.QrSettings
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
@@ -183,6 +186,7 @@ fun TieTieApp(
     onAudioRoleChange: (AudioRole) -> Unit,
     onAudioToggle: () -> Unit,
     imageFaxActions: ImageFaxActions,
+    qrActions: QrActions,
 ) {
     TieTieTheme(monet = state.monet) {
         val isDark = isSystemInDarkTheme()
@@ -231,6 +235,7 @@ fun TieTieApp(
                 onBack = {
                     if (state.audio.running) onAudioToggle()
                     if (state.imageFax.running) imageFaxActions.onToggle()
+                    if (state.qr.running) qrActions.onToggle()
                     if (backStack.size > 1) backStack.removeLastOrNull() else activity?.finish()
                 },
                 transition = NavTransitions.MiuixDefault,
@@ -260,6 +265,7 @@ fun TieTieApp(
                         onAudioRoleChange = onAudioRoleChange,
                         onAudioToggle = onAudioToggle,
                         imageFaxActions = imageFaxActions,
+                        qrActions = qrActions,
                         menuAnchor = menuAnchor,
                         onToggleSettingsMenu = { showSettingsMenu = !showSettingsMenu },
                     )
@@ -392,6 +398,48 @@ fun TieTieApp(
                             ),
                         )
                     }
+                    if (transferMode == TransferMode.QR && state.qr.role == QrRole.SEND) {
+                        val qr = state.qr
+                        val qrEditable = !qr.running
+                        add(
+                            DropdownEntry(
+                                items = listOf(
+                                    DropdownItem(
+                                        text = "每帧字节",
+                                        summary = "${qr.frameBytes} B",
+                                        enabled = qrEditable,
+                                        children = QrSettings.FRAME_BYTES_OPTIONS.map { bytes ->
+                                            DropdownItem(
+                                                text = "$bytes B",
+                                                selected = qr.frameBytes == bytes,
+                                                enabled = qrEditable,
+                                                onClick = { qrActions.onFrameBytesChange(bytes) },
+                                            )
+                                        },
+                                    ),
+                                ),
+                            ),
+                        )
+                        add(
+                            DropdownEntry(
+                                items = listOf(
+                                    DropdownItem(
+                                        text = "帧率",
+                                        summary = "${qr.fps} fps",
+                                        enabled = qrEditable,
+                                        children = QrSettings.FPS_OPTIONS.map { fps ->
+                                            DropdownItem(
+                                                text = "$fps fps",
+                                                selected = qr.fps == fps,
+                                                enabled = qrEditable,
+                                                onClick = { qrActions.onFpsChange(fps) },
+                                            )
+                                        },
+                                    ),
+                                ),
+                            ),
+                        )
+                    }
                     add(
                         DropdownEntry(
                             items = listOf(
@@ -462,7 +510,7 @@ fun TieTieApp(
     }
 }
 
-private enum class TransferMode { NFC, AUDIO, IMAGE }
+private enum class TransferMode { NFC, AUDIO, IMAGE, QR }
 
 private val NfcNavIcon: ImageVector by lazy {
     ImageVector.Builder(
@@ -507,6 +555,7 @@ private fun TieTieMainScreen(
     onAudioRoleChange: (AudioRole) -> Unit,
     onAudioToggle: () -> Unit,
     imageFaxActions: ImageFaxActions,
+    qrActions: QrActions,
     menuAnchor: GlassPopupAnchor,
     onToggleSettingsMenu: () -> Unit,
 ) {
@@ -519,6 +568,8 @@ private fun TieTieMainScreen(
     val audioReceiveListState = rememberLazyListState()
     val imageSendListState = rememberLazyListState()
     val imageReceiveListState = rememberLazyListState()
+    val qrSendListState = rememberLazyListState()
+    val qrReceiveListState = rememberLazyListState()
     val nfcPagerState = rememberPagerState(
         initialPage = if (state.outboxMode == OutboxMode.FILE) 1 else 0,
         pageCount = { 2 },
@@ -529,6 +580,10 @@ private fun TieTieMainScreen(
     )
     val imagePagerState = rememberPagerState(
         initialPage = if (state.imageFax.role == ImageFaxRole.RECEIVE) 1 else 0,
+        pageCount = { 2 },
+    )
+    val qrPagerState = rememberPagerState(
+        initialPage = if (state.qr.role == QrRole.RECEIVE) 1 else 0,
         pageCount = { 2 },
     )
     val scope = rememberCoroutineScope()
@@ -545,22 +600,31 @@ private fun TieTieMainScreen(
     }
 
     val imageFax = state.imageFax
+    val qr = state.qr
+    val canSendQr = when (state.outboxMode) {
+        OutboxMode.TEXT -> outboxBytes > 0
+        OutboxMode.FILE -> state.outgoingFile != null && !state.outgoingFile.completed
+    }
     val activePager = when (transferMode) {
         TransferMode.NFC -> nfcPagerState
         TransferMode.AUDIO -> audioPagerState
         TransferMode.IMAGE -> imagePagerState
+        TransferMode.QR -> qrPagerState
     }
     val canScrollBackward by remember(
         transferMode,
         nfcPagerState,
         audioPagerState,
         imagePagerState,
+        qrPagerState,
         textListState,
         fileListState,
         audioSendListState,
         audioReceiveListState,
         imageSendListState,
         imageReceiveListState,
+        qrSendListState,
+        qrReceiveListState,
         scrollBehavior,
     ) {
         derivedStateOf {
@@ -569,8 +633,10 @@ private fun TieTieMainScreen(
                 transferMode == TransferMode.NFC -> fileListState
                 transferMode == TransferMode.AUDIO && audioPagerState.currentPage == 0 -> audioSendListState
                 transferMode == TransferMode.AUDIO -> audioReceiveListState
-                imagePagerState.currentPage == 0 -> imageSendListState
-                else -> imageReceiveListState
+                transferMode == TransferMode.IMAGE && imagePagerState.currentPage == 0 -> imageSendListState
+                transferMode == TransferMode.IMAGE -> imageReceiveListState
+                qrPagerState.currentPage == 0 -> qrSendListState
+                else -> qrReceiveListState
             }
             active.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f
         }
@@ -597,11 +663,19 @@ private fun TieTieMainScreen(
             if (page == 1) focusManager.clearFocus()
         }
     }
+    LaunchedEffect(qrPagerState) {
+        snapshotFlow { qrPagerState.settledPage }.collect { page ->
+            val role = if (page == 1) QrRole.RECEIVE else QrRole.SEND
+            if (role != state.qr.role) qrActions.onRoleChange(role)
+            if (page == 1) focusManager.clearFocus()
+        }
+    }
 
     // 音频 / 图片模式下按返回键先回到 NFC 模式，而不是直接退出。
     BackHandler(enabled = transferMode != TransferMode.NFC) {
         if (audio.running) onAudioToggle()
         if (imageFax.running) imageFaxActions.onToggle()
+        if (qr.running) qrActions.onToggle()
         focusManager.clearFocus()
         onTransferModeChange(TransferMode.NFC)
     }
@@ -617,6 +691,7 @@ private fun TieTieMainScreen(
                     TransferMode.NFC -> "贴贴"
                     TransferMode.AUDIO -> "声波传输"
                     TransferMode.IMAGE -> "图片传真"
+                    TransferMode.QR -> "二维码"
                 },
                 isContentScrolled = canScrollBackward,
                 expandable = transferMode == TransferMode.NFC,
@@ -649,7 +724,7 @@ private fun TieTieMainScreen(
                 bottomContent = {
                     val tabs = when (transferMode) {
                         TransferMode.NFC -> listOf("文字", "文件")
-                        TransferMode.AUDIO, TransferMode.IMAGE -> listOf("发送", "接收")
+                        TransferMode.AUDIO, TransferMode.IMAGE, TransferMode.QR -> listOf("发送", "接收")
                     }
                     val onSelectTab: (Int) -> Unit = { index ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -672,6 +747,12 @@ private fun TieTieMainScreen(
                                 imageFaxActions.onRoleChange(
                                     if (index == 1) ImageFaxRole.RECEIVE else ImageFaxRole.SEND,
                                 )
+                            }
+
+                            TransferMode.QR -> if (!qr.running) {
+                                if (index == 1) focusManager.clearFocus()
+                                scope.launch { qrPagerState.animateScrollToPage(index) }
+                                qrActions.onRoleChange(if (index == 1) QrRole.RECEIVE else QrRole.SEND)
                             }
                         }
                     }
@@ -735,6 +816,15 @@ private fun TieTieMainScreen(
                         backdrop = contentBackdrop,
                         onToggle = imageFaxActions.onToggle,
                     )
+
+                    TransferMode.QR -> QrActionBar(
+                        role = qr.role,
+                        running = qr.running,
+                        enabled = qr.running || qr.role == QrRole.RECEIVE || canSendQr,
+                        style = glassStyle,
+                        backdrop = contentBackdrop,
+                        onToggle = qrActions.onToggle,
+                    )
                 }
                 TransferModeBar(
                     mode = transferMode,
@@ -744,6 +834,7 @@ private fun TieTieMainScreen(
                         if (target != transferMode) {
                             if (audio.running && target != TransferMode.AUDIO) onAudioToggle()
                             if (imageFax.running && target != TransferMode.IMAGE) imageFaxActions.onToggle()
+                            if (qr.running && target != TransferMode.QR) qrActions.onToggle()
                             focusManager.clearFocus()
                             onTransferModeChange(target)
                         }
@@ -864,6 +955,42 @@ private fun TieTieMainScreen(
                         )
                     }
                 }
+
+                TransferMode.QR -> HorizontalPager(
+                    state = qrPagerState,
+                    userScrollEnabled = !qr.running,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    if (page == 0) {
+                        QrSendPage(
+                            state = state,
+                            listState = qrSendListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            outboxBytes = outboxBytes,
+                            backdrop = contentBackdrop,
+                            glassStyle = glassStyle,
+                            actions = qrActions,
+                            onOutboxTextChange = onOutboxTextChange,
+                            onModeSelected = onModeSelected,
+                            onPickFile = onPickFile,
+                            onClearOutgoingFile = onClearOutgoingFile,
+                            onRestartOutgoingFile = onRestartOutgoingFile,
+                        )
+                    } else {
+                        QrReceivePage(
+                            state = state,
+                            listState = qrReceiveListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            actions = qrActions,
+                            onShowClearDialog = { showClearDialog = true },
+                            onOpenFile = onOpenFile,
+                            onShareFile = onShareFile,
+                            onCopyText = onCopyText,
+                        )
+                    }
+                }
             }
         }
     }
@@ -883,11 +1010,13 @@ private fun TransferModeBar(
         TransferMode.NFC -> 0
         TransferMode.AUDIO -> 1
         TransferMode.IMAGE -> 2
+        TransferMode.QR -> 3
     }
     val onSelectIndex: (Int) -> Unit = { index ->
         val target = when (index) {
             1 -> TransferMode.AUDIO
             2 -> TransferMode.IMAGE
+            3 -> TransferMode.QR
             else -> TransferMode.NFC
         }
         if (target != mode) {
@@ -912,6 +1041,11 @@ private fun TransferModeBar(
                     icon = MiuixIcons.Symbol.Image.toImageVector(),
                     label = "图片",
                     contentDescription = "图片传真",
+                ),
+                GlassNavigationItem(
+                    icon = MiuixIcons.Symbol.Scan.toImageVector(),
+                    label = "二维码",
+                    contentDescription = "动态二维码传输",
                 ),
             ),
             selectedIndex = selected,
@@ -941,6 +1075,12 @@ private fun TransferModeBar(
                 onClick = { onSelectIndex(2) },
                 icon = MiuixIcons.Symbol.Image.toImageVector(),
                 label = "图片",
+            )
+            NavigationBarItem(
+                selected = selected == 3,
+                onClick = { onSelectIndex(3) },
+                icon = MiuixIcons.Symbol.Scan.toImageVector(),
+                label = "二维码",
             )
         }
     }

@@ -71,6 +71,31 @@ data class ImageFaxUiState(
     val receivedCanSave: Boolean = false,
 )
 
+/** Which side of the dynamic-QR (screen to camera) link this phone plays. */
+enum class QrRole(val key: String) {
+    SEND("send"),
+    RECEIVE("receive");
+
+    companion object {
+        fun fromKey(key: String?): QrRole = if (key == RECEIVE.key) RECEIVE else SEND
+    }
+}
+
+data class QrUiState(
+    val role: QrRole = QrRole.SEND,
+    val running: Boolean = false,
+    val statusText: String = "",
+    val statusTone: StatusTone = StatusTone.NEUTRAL,
+    val progress: Float = 0f,
+    val progressText: String = "",
+    val fps: Int = 20,
+    val frameBytes: Int = 1465,
+    val payloadName: String = "",
+    val payloadBytes: Int = 0,
+    val frameCount: Int = 0,
+    val qrVersion: Int = 0,
+)
+
 data class TieTieUiState(
     val statusText: String = "",
     val statusTone: StatusTone = StatusTone.NEUTRAL,
@@ -90,4 +115,5 @@ data class TieTieUiState(
     val monet: Boolean = true,
     val audio: AudioUiState = AudioUiState(),
     val imageFax: ImageFaxUiState = ImageFaxUiState(),
+    val qr: QrUiState = QrUiState(),
 )

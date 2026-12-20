@@ -21,8 +21,8 @@ android {
         // 向下兼容到 Android 7.0 (API 24)；OS4 玻璃/模糊在 API 33 以下自动退回纯色表面。
         minSdk = 24
         targetSdk = 37
-        versionCode = 36
-        versionName = "0.7.4"
+        versionCode = 37
+        versionName = "0.8.0"
     }
 
     compileOptions {
@@ -96,6 +96,10 @@ dependencies {
     implementation(libs.aboutlibraries.core)
     implementation(libs.aboutlibraries.compose.m3)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.zxing.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
 
     testImplementation(libs.junit)
 }

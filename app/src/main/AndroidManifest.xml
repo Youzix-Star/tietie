@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 声波传输用麦克风接收确认音与数据；不联网、不录音存储。 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 动态二维码接收用相机扫描对方屏幕；仅实时取帧，不保存照片或视频。 -->
+    <uses-permission android:name="android.permission.CAMERA" />
 
     <!-- NFC 不是硬性要求：无 NFC 设备也能安装查看界面，主页会提示「这台手机没有 NFC」。 -->
     <uses-feature
@@ -20,6 +22,9 @@
         android:required="false" />
     <uses-feature
         android:name="android.hardware.microphone"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera"
         android:required="false" />
 
     <application
