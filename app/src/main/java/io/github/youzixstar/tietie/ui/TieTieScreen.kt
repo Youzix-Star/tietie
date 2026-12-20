@@ -75,6 +75,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
+import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
@@ -463,21 +464,34 @@ private fun TieTieMainScreen(
                     }
                 },
                 bottomContent = {
-                    GlassSegmentedTabRow(
-                        tabs = listOf("文字", "文件"),
-                        selectedIndex = pagerState.currentPage,
-                        onSelect = { index ->
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (index == 1) focusManager.clearFocus()
-                            scope.launch { pagerState.animateScrollToPage(index) }
-                            onModeSelected(if (index == 1) OutboxMode.FILE else OutboxMode.TEXT)
-                        },
-                        backdrop = contentBackdrop,
-                        style = glassStyle,
-                        modifier = Modifier
-                            .padding(horizontal = 24.dp)
-                            .padding(top = 2.dp, bottom = 12.dp),
-                    )
+                    val tabs = listOf("文字", "文件")
+                    val onSelectTab: (Int) -> Unit = { index ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (index == 1) focusManager.clearFocus()
+                        scope.launch { pagerState.animateScrollToPage(index) }
+                        onModeSelected(if (index == 1) OutboxMode.FILE else OutboxMode.TEXT)
+                    }
+                    val tabModifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .padding(top = 2.dp, bottom = 12.dp)
+                    if (contentBackdrop != null) {
+                        GlassSegmentedTabRow(
+                            tabs = tabs,
+                            selectedIndex = pagerState.currentPage,
+                            onSelect = onSelectTab,
+                            backdrop = contentBackdrop,
+                            style = glassStyle,
+                            modifier = tabModifier,
+                        )
+                    } else {
+                        // Android 13 以下没有玻璃材质，退回 Miuix 基础分段标签。
+                        TabRow(
+                            tabs = tabs,
+                            selectedTabIndex = pagerState.currentPage,
+                            onTabSelected = onSelectTab,
+                            modifier = tabModifier,
+                        )
+                    }
                 },
             )
         },
