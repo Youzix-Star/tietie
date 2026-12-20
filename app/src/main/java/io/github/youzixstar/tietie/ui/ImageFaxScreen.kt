@@ -47,17 +47,13 @@ import io.github.youzixstar.tietie.TieTieUiState
 import io.github.youzixstar.tietie.formatBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.audiofax.core.Profiles
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
-import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Image
@@ -79,8 +75,6 @@ class ImageFaxActions(
     val onSave: () -> Unit,
 )
 
-private val FAX_MAX_DIMS = listOf(800, 1024, 1280, 1600)
-
 @Composable
 private fun rememberPreviewBitmap(path: String?, rev: Int): ImageBitmap? {
     val bitmap by produceState<ImageBitmap?>(initialValue = null, path, rev) {
@@ -101,8 +95,6 @@ internal fun ImageFaxSendPage(
     listState: LazyListState,
     scrollBehavior: ScrollBehavior,
     innerPadding: PaddingValues,
-    backdrop: Backdrop?,
-    glassStyle: GlassStyle,
     actions: ImageFaxActions,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -199,84 +191,6 @@ internal fun ImageFaxSendPage(
                             Text(text = "选择图片", style = MiuixTheme.textStyles.button)
                         }
                     }
-                }
-            }
-        }
-        item(key = "settings") {
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 24.dp,
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            ) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "传输档位",
-                            style = MiuixTheme.textStyles.subtitle,
-                            color = colors.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        val profile = Profiles.byId(fax.profileId)
-                        Text(
-                            text = "P${profile.id} · " +
-                                String.format(Locale.US, "%.1f kbps", profile.kbps()),
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = colors.onSurfaceSecondary,
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    val profileTabs = Profiles.ALL.map { "P${it.id}" }
-                    ImageFaxSegmented(
-                        tabs = profileTabs,
-                        selectedIndex = fax.profileId.coerceIn(0, profileTabs.lastIndex),
-                        backdrop = backdrop,
-                        glassStyle = glassStyle,
-                        onSelect = { index ->
-                            if (editable) actions.onProfileChange(index)
-                        },
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = Profiles.byId(fax.profileId).name.substringAfter("·").trim(),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = colors.onSurfaceSecondary,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "灰度",
-                                style = MiuixTheme.textStyles.subtitle,
-                                color = colors.onSurface,
-                            )
-                            Text(
-                                text = "转灰度后 JPEG 更小",
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = colors.onSurfaceSecondary,
-                            )
-                        }
-                        Switch(
-                            checked = fax.gray,
-                            onCheckedChange = { if (editable) actions.onGrayChange(it) },
-                            enabled = editable,
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = "最大边长",
-                        style = MiuixTheme.textStyles.subtitle,
-                        color = colors.onSurface,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    ImageFaxSegmented(
-                        tabs = FAX_MAX_DIMS.map { it.toString() },
-                        selectedIndex = FAX_MAX_DIMS.indexOf(fax.maxDim).coerceAtLeast(0),
-                        backdrop = backdrop,
-                        glassStyle = glassStyle,
-                        onSelect = { index ->
-                            if (editable) actions.onMaxDimChange(FAX_MAX_DIMS[index])
-                        },
-                    )
                 }
             }
         }
@@ -392,34 +306,6 @@ internal fun ImageFaxReceivePage(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ImageFaxSegmented(
-    tabs: List<String>,
-    selectedIndex: Int,
-    backdrop: Backdrop?,
-    glassStyle: GlassStyle,
-    onSelect: (Int) -> Unit,
-) {
-    val modifier = Modifier.fillMaxWidth()
-    if (backdrop != null) {
-        GlassSegmentedTabRow(
-            tabs = tabs,
-            selectedIndex = selectedIndex,
-            onSelect = onSelect,
-            backdrop = backdrop,
-            style = glassStyle,
-            modifier = modifier,
-        )
-    } else {
-        TabRow(
-            tabs = tabs,
-            selectedTabIndex = selectedIndex,
-            onTabSelected = onSelect,
-            modifier = modifier,
-        )
     }
 }
 

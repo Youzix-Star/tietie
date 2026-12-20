@@ -114,7 +114,9 @@ import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import org.audiofax.core.Profiles
 import java.io.File
+import java.util.Locale
 import io.github.youzixstar.tietie.AudioRole
 import io.github.youzixstar.tietie.BuildConfig
 import io.github.youzixstar.tietie.HistoryEntry
@@ -326,6 +328,65 @@ fun TieTieApp(
                                                 onClick = { showCustomChunkDialog = true },
                                             ),
                                         ),
+                                    ),
+                                ),
+                            ),
+                        )
+                    }
+                    if (transferMode == TransferMode.IMAGE && state.imageFax.role == ImageFaxRole.SEND) {
+                        val fax = state.imageFax
+                        val faxEditable = !fax.running && !fax.preparing
+                        val profile = Profiles.byId(fax.profileId)
+                        add(
+                            DropdownEntry(
+                                items = listOf(
+                                    DropdownItem(
+                                        text = "传输档位",
+                                        summary = "P${profile.id} · ${
+                                            String.format(Locale.US, "%.1f kbps", profile.kbps())
+                                        }",
+                                        enabled = faxEditable,
+                                        children = Profiles.ALL.map { p ->
+                                            DropdownItem(
+                                                text = "P${p.id}",
+                                                summary = p.name.substringAfter(" · "),
+                                                selected = fax.profileId == p.id,
+                                                enabled = faxEditable,
+                                                onClick = { imageFaxActions.onProfileChange(p.id) },
+                                            )
+                                        },
+                                    ),
+                                ),
+                            ),
+                        )
+                        add(
+                            DropdownEntry(
+                                items = listOf(
+                                    DropdownItem(
+                                        text = "灰度",
+                                        summary = if (fax.gray) "开 · JPEG 更小" else "关",
+                                        selected = fax.gray,
+                                        enabled = faxEditable,
+                                        onClick = { imageFaxActions.onGrayChange(!fax.gray) },
+                                    ),
+                                ),
+                            ),
+                        )
+                        add(
+                            DropdownEntry(
+                                items = listOf(
+                                    DropdownItem(
+                                        text = "最大边长",
+                                        summary = "${fax.maxDim} px",
+                                        enabled = faxEditable,
+                                        children = listOf(800, 1024, 1280, 1600).map { dim ->
+                                            DropdownItem(
+                                                text = "$dim px",
+                                                selected = fax.maxDim == dim,
+                                                enabled = faxEditable,
+                                                onClick = { imageFaxActions.onMaxDimChange(dim) },
+                                            )
+                                        },
                                     ),
                                 ),
                             ),
@@ -791,8 +852,6 @@ private fun TieTieMainScreen(
                             listState = imageSendListState,
                             scrollBehavior = scrollBehavior,
                             innerPadding = innerPadding,
-                            backdrop = contentBackdrop,
-                            glassStyle = glassStyle,
                             actions = imageFaxActions,
                         )
                     } else {
