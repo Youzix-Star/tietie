@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -29,8 +30,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.youzixstar.tietie.AudioRole
 import io.github.youzixstar.tietie.AudioUiState
+import io.github.youzixstar.tietie.HistoryEntry
 import io.github.youzixstar.tietie.OutboxMode
 import io.github.youzixstar.tietie.StatusTone
 import io.github.youzixstar.tietie.Store
@@ -84,9 +88,14 @@ internal fun AudioScreen(
     glassStyle: GlassStyle,
     pageBackdrop: Backdrop?,
     onOutboxTextChange: (String) -> Unit,
+    onModeSelected: (OutboxMode) -> Unit,
     onPickFile: () -> Unit,
     onClearOutgoingFile: () -> Unit,
     onRestartOutgoingFile: () -> Unit,
+    onClearHistory: () -> Unit,
+    onOpenFile: (HistoryEntry) -> Unit,
+    onShareFile: (HistoryEntry) -> Unit,
+    onCopyText: (String) -> Unit,
     onRoleChange: (AudioRole) -> Unit,
     onToggle: () -> Unit,
     onClose: () -> Unit,
@@ -105,6 +114,7 @@ internal fun AudioScreen(
     val haptic = LocalHapticFeedback.current
     val audio = state.audio
     val outboxBytes = remember(state.outboxText) { Utf8.byteLength(state.outboxText) }
+    var showClearDialog by remember { mutableStateOf(false) }
     val canSend = when (state.outboxMode) {
         OutboxMode.TEXT -> outboxBytes > 0
         OutboxMode.FILE -> state.outgoingFile != null && !state.outgoingFile.completed
@@ -216,7 +226,10 @@ internal fun AudioScreen(
                             scrollBehavior = scrollBehavior,
                             innerPadding = innerPadding,
                             outboxBytes = outboxBytes,
+                            backdrop = contentBackdrop,
+                            glassStyle = glassStyle,
                             onOutboxTextChange = onOutboxTextChange,
+                            onModeSelected = onModeSelected,
                             onPickFile = onPickFile,
                             onClearOutgoingFile = onClearOutgoingFile,
                             onRestartOutgoingFile = onRestartOutgoingFile,
@@ -227,9 +240,22 @@ internal fun AudioScreen(
                             listState = receiveListState,
                             scrollBehavior = scrollBehavior,
                             innerPadding = innerPadding,
+                            onShowClearDialog = { showClearDialog = true },
+                            onOpenFile = onOpenFile,
+                            onShareFile = onShareFile,
+                            onCopyText = onCopyText,
                         )
                     }
                 }
+                ClearHistoryDialog(
+                    show = showClearDialog,
+                    backdrop = pageBackdrop,
+                    onDismiss = { showClearDialog = false },
+                    onConfirm = {
+                        showClearDialog = false
+                        onClearHistory()
+                    },
+                )
             }
         }
     }
@@ -242,11 +268,16 @@ private fun AudioSendPage(
     scrollBehavior: ScrollBehavior,
     innerPadding: PaddingValues,
     outboxBytes: Int,
+    backdrop: Backdrop?,
+    glassStyle: GlassStyle,
     onOutboxTextChange: (String) -> Unit,
+    onModeSelected: (OutboxMode) -> Unit,
     onPickFile: () -> Unit,
     onClearOutgoingFile: () -> Unit,
     onRestartOutgoingFile: () -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -263,6 +294,34 @@ private fun AudioSendPage(
     ) {
         item(key = "status") {
             AudioStatusCard(state = state)
+        }
+        item(key = "mode") {
+            val tabs = listOf("文字", "文件")
+            val selected = if (state.outboxMode == OutboxMode.FILE) 1 else 0
+            val onSelect: (Int) -> Unit = { index ->
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (!state.audio.running) {
+                    if (index == 1) focusManager.clearFocus()
+                    onModeSelected(if (index == 1) OutboxMode.FILE else OutboxMode.TEXT)
+                }
+            }
+            if (backdrop != null) {
+                GlassSegmentedTabRow(
+                    tabs = tabs,
+                    selectedIndex = selected,
+                    onSelect = onSelect,
+                    backdrop = backdrop,
+                    style = glassStyle,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                TabRow(
+                    tabs = tabs,
+                    selectedTabIndex = selected,
+                    onTabSelected = onSelect,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
         item(key = "outbox") {
             OutboxCard(
@@ -288,7 +347,12 @@ private fun AudioReceivePage(
     listState: LazyListState,
     scrollBehavior: ScrollBehavior,
     innerPadding: PaddingValues,
+    onShowClearDialog: () -> Unit,
+    onOpenFile: (HistoryEntry) -> Unit,
+    onShareFile: (HistoryEntry) -> Unit,
+    onCopyText: (String) -> Unit,
 ) {
+    val colors = MiuixTheme.colorScheme
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -310,6 +374,41 @@ private fun AudioReceivePage(
         if (incoming != null && !incoming.completed) {
             item(key = "incoming") {
                 IncomingFileCard(file = incoming, modifier = Modifier.animateItem())
+            }
+        }
+        item(key = "received-header") {
+            SectionHeader(
+                title = "最近收到",
+                action = if (state.history.isNotEmpty()) {
+                    {
+                        TextAction(
+                            text = "清空",
+                            onClick = onShowClearDialog,
+                            color = colors.onSurfaceSecondary,
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+        if (state.history.isEmpty()) {
+            item(key = "empty") {
+                EmptyHistoryCard()
+            }
+        } else {
+            itemsIndexed(
+                items = state.history,
+                key = { index, entry -> "$index-${entry.time}-${entry.kind.key}" },
+            ) { index, entry ->
+                ReceivedCard(
+                    entry = entry,
+                    isLatest = index == 0,
+                    onCopyText = onCopyText,
+                    onOpenFile = onOpenFile,
+                    onShareFile = onShareFile,
+                    modifier = Modifier.animateItem(),
+                )
             }
         }
     }

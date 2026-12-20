@@ -254,9 +254,14 @@ fun TieTieApp(
                         glassStyle = glassStyle,
                         pageBackdrop = pageBackdrop,
                         onOutboxTextChange = onOutboxTextChange,
+                        onModeSelected = onModeSelected,
                         onPickFile = onPickFile,
                         onClearOutgoingFile = onClearOutgoingFile,
                         onRestartOutgoingFile = onRestartOutgoingFile,
+                        onClearHistory = onClearHistory,
+                        onOpenFile = onOpenFile,
+                        onShareFile = onShareFile,
+                        onCopyText = onCopyText,
                         onRoleChange = onAudioRoleChange,
                         onToggle = onAudioToggle,
                         onClose = {
@@ -1022,7 +1027,7 @@ internal fun OutboxCard(
 }
 
 @Composable
-private fun ReceivedCard(
+internal fun ReceivedCard(
     entry: HistoryEntry,
     isLatest: Boolean,
     onCopyText: (String) -> Unit,
@@ -1140,7 +1145,7 @@ private fun ReceivedCard(
 }
 
 @Composable
-private fun EmptyHistoryCard() {
+internal fun EmptyHistoryCard() {
     val colors = MiuixTheme.colorScheme
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
@@ -1172,7 +1177,7 @@ private fun FooterNote() {
 }
 
 @Composable
-private fun SectionHeader(title: String, action: (@Composable () -> Unit)? = null) {
+internal fun SectionHeader(title: String, action: (@Composable () -> Unit)? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1191,7 +1196,7 @@ private fun SectionHeader(title: String, action: (@Composable () -> Unit)? = nul
 }
 
 @Composable
-private fun TextAction(
+internal fun TextAction(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1420,7 +1425,7 @@ private fun NfcHelpDialog(
 }
 
 @Composable
-private fun ClearHistoryDialog(
+internal fun ClearHistoryDialog(
     show: Boolean,
     backdrop: Backdrop?,
     onDismiss: () -> Unit,
