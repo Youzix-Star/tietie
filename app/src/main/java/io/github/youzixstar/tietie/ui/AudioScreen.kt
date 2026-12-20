@@ -141,20 +141,22 @@ internal fun AudioScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "用声音传",
+                                    text = "4-FSK 声波",
                                     style = MiuixTheme.textStyles.subtitle,
                                     color = colors.onSurface,
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = "一台手机播放，另一台收听。靠近些，喇叭对准麦克风，调大音量。" +
-                                        "约 35–40 字节/秒，不联网。",
+                                    text = "每 2 bit 映射为一个频率（1200 / 1500 / 1800 / 2100 Hz），" +
+                                        "每秒 200 个符号由扬声器播放，另一端麦克风采样后按频谱解调。" +
+                                        "每帧含 CRC32，接收端用 3600 / 2700 Hz 短音回 ACK / NAK。" +
+                                        "实际约 35–40 字节/秒，只用音频输入输出。",
                                     style = MiuixTheme.textStyles.body2,
                                     color = colors.onSurfaceSecondary,
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = "接收端先点「开始聆听」，发送端再点「开始发送」。",
+                                    text = "两侧都要麦克风权限；接收端先点「开始聆听」，发送端再点「开始发送」。",
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = colors.primary,
                                 )
@@ -382,7 +384,7 @@ private fun ReceivePanel(
     ) {
         Column {
             Text(
-                text = "聆听",
+                text = "接收",
                 style = MiuixTheme.textStyles.subtitle,
                 color = colors.onSurface,
             )

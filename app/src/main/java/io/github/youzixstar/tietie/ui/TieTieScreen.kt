@@ -358,7 +358,7 @@ fun TieTieApp(
                         items = listOf(
                             DropdownItem(
                                 text = "声波传输",
-                                summary = "用声音代替 NFC",
+                                summary = "扬声器播放，麦克风接收",
                                 onClick = {
                                     showSettingsMenu = false
                                     backStack.add(TieTieRoute.Audio)

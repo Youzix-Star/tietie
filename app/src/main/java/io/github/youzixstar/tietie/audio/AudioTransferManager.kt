@@ -446,7 +446,7 @@ class AudioTransferManager(
                                 statusText = if (complete) {
                                     "收到文件「${summary.fileName}」"
                                 } else {
-                                    "正在接收「${summary.fileName}」" +
+                                    "正在接收文件「${summary.fileName}」" +
                                         "${summary.fileReceived}/${summary.fileTotal} 字节"
                                 },
                                 statusTone = StatusTone.ACCENT,
