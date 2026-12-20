@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 动态二维码接收用相机扫描对方屏幕；仅实时取帧，不保存照片或视频。 -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 局域网传输（LocalSend 协议）：组播发现与 HTTP 收发都只发生在同一局域网内。 -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <!-- NFC 不是硬性要求：无 NFC 设备也能安装查看界面，主页会提示「这台手机没有 NFC」。 -->
     <uses-feature
@@ -34,7 +38,8 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.TieTie">
+        android:theme="@style/Theme.TieTie"
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"

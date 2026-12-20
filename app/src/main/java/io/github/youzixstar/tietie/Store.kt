@@ -656,6 +656,45 @@ class Store private constructor(context: Context) {
         return entry
     }
 
+    /** Stores a text message received over the local network (LocalSend). */
+    fun receiveLanText(text: String, now: Long = System.currentTimeMillis()) {
+        synchronized(this) { addReceivedTextInternal(text, now) }
+        notifyTransferChanged()
+    }
+
+    /**
+     * Moves a fully received LAN file (streamed to [tempFile] by the HTTP
+     * server) into app storage with a unique name and records it in history.
+     */
+    fun receiveLanFile(tempFile: File, name: String, now: Long = System.currentTimeMillis()): HistoryEntry? {
+        val entry = try {
+            synchronized(this) {
+                if (!receivedDir.exists() && !receivedDir.mkdirs()) return null
+                val target = FileNames.uniqueFile(receivedDir, FileNames.sanitize(name))
+                if (!tempFile.renameTo(target)) {
+                    tempFile.inputStream().use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    tempFile.delete()
+                }
+                val saved = HistoryEntry(
+                    time = now,
+                    kind = HistoryKind.FILE,
+                    fileName = target.name,
+                    fileSize = target.length(),
+                    filePath = target.absolutePath,
+                )
+                addHistoryEntry(saved)
+                saved
+            }
+        } catch (e: Exception) {
+            Logs.e(TAG, "receiveLanFile failed for '$name'", e)
+            null
+        } ?: return null
+        notifyTransferChanged()
+        return entry
+    }
+
     /**
      * Called after the tap succeeded (initiator) or the card saw BYE: advances
      * the outgoing file by the chunk that was delivered, unless an

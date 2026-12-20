@@ -37,7 +37,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.github.youzixstar.tietie.audio.AudioTransferManager
 import io.github.youzixstar.tietie.imagefax.ImageFaxManager
+import io.github.youzixstar.tietie.lansend.LanTransferManager
 import io.github.youzixstar.tietie.ui.ImageFaxActions
+import io.github.youzixstar.tietie.ui.LanActions
 import io.github.youzixstar.tietie.ui.QrActions
 import io.github.youzixstar.tietie.qrxfer.QrTransferManager
 import io.github.youzixstar.tietie.protocol.Apdus
@@ -147,6 +149,45 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    private lateinit var lanManager: LanTransferManager
+    private lateinit var lanActions: LanActions
+
+    // Android 17 起局域网发现与连接需要运行时「本地网络」权限，旧系统隐式授予。
+    private val localNetworkPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                Logs.i(TAG, "user action: start lan after LOCAL_NETWORK granted")
+                lanManager.toggle()
+            } else {
+                Logs.i(TAG, "LOCAL_NETWORK permission denied")
+                lanManager.permissionDenied()
+            }
+        }
+
+    private fun hasLocalNetworkPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < 37) return true
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_LOCAL_NETWORK,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun onLanToggle() {
+        val lan = uiState.lan
+        if (lan.running) {
+            Logs.i(TAG, "user action: stop lan role=${lan.role}")
+            lanManager.toggle()
+            return
+        }
+        if (hasLocalNetworkPermission()) {
+            Logs.i(TAG, "user action: start lan role=${lan.role}")
+            lanManager.toggle()
+        } else {
+            Logs.i(TAG, "requesting ACCESS_LOCAL_NETWORK permission for lan")
+            localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }
+    }
+
     // ------------------------------------------------------------------ lifecycle
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -161,13 +202,13 @@ class MainActivity : ComponentActivity() {
         audioManager = AudioTransferManager(this, store) { audioState ->
             postUi {
                 uiState = uiState.copy(audio = audioState)
-                keepScreenOn(audioState.running || uiState.imageFax.running || uiState.qr.running || readerActive)
+                keepScreenOn(audioState.running || uiState.imageFax.running || uiState.qr.running || uiState.lan.running || readerActive)
             }
         }
         imageFaxManager = ImageFaxManager(this) { faxState ->
             postUi {
                 uiState = uiState.copy(imageFax = faxState)
-                keepScreenOn(faxState.running || uiState.audio.running || uiState.qr.running || readerActive)
+                keepScreenOn(faxState.running || uiState.audio.running || uiState.qr.running || uiState.lan.running || readerActive)
             }
         }
         imageFaxActions = ImageFaxActions(
@@ -182,7 +223,7 @@ class MainActivity : ComponentActivity() {
         qrManager = QrTransferManager(this, store) { qrState ->
             postUi {
                 uiState = uiState.copy(qr = qrState)
-                keepScreenOn(qrState.running || uiState.audio.running || uiState.imageFax.running || readerActive)
+                keepScreenOn(qrState.running || uiState.audio.running || uiState.imageFax.running || uiState.lan.running || readerActive)
             }
         }
         qrActions = QrActions(
@@ -196,6 +237,21 @@ class MainActivity : ComponentActivity() {
             },
             onSentFrames = { frames -> qrManager.onSentFrames(frames) },
             sendSession = { qrManager.currentSendSession() },
+        )
+        lanManager = LanTransferManager(this, store) { lanState ->
+            postUi {
+                uiState = uiState.copy(lan = lanState)
+                keepScreenOn(lanState.running || uiState.audio.running || uiState.imageFax.running || uiState.qr.running || readerActive)
+            }
+        }
+        lanActions = LanActions(
+            onRoleChange = { role -> lanManager.setRole(role) },
+            onToggle = { onLanToggle() },
+            onSelectDevice = { id -> lanManager.selectDevice(id) },
+            onRefresh = { lanManager.refresh() },
+            onTabActive = { active -> lanManager.setTabActive(active) },
+            onPinSubmit = { pin -> lanManager.submitPin(pin) },
+            onPinDismiss = { lanManager.dismissPin() },
         )
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         initialOutboxText = store.getOutbox()
@@ -265,6 +321,7 @@ class MainActivity : ComponentActivity() {
                 onAudioToggle = { onAudioToggle() },
                 imageFaxActions = imageFaxActions,
                 qrActions = qrActions,
+                lanActions = lanActions,
             )
             }
         }
@@ -293,6 +350,7 @@ class MainActivity : ComponentActivity() {
         } else {
             refreshIdleStatus()
         }
+        lanManager.onResume()
         updateRuntime()
     }
 
@@ -306,6 +364,7 @@ class MainActivity : ComponentActivity() {
         audioManager.stop()
         imageFaxManager.stop()
         qrManager.stop()
+        lanManager.onPause()
         keepScreenOn(false)
         updateRuntime()
     }
@@ -315,6 +374,7 @@ class MainActivity : ComponentActivity() {
         audioManager.stop()
         imageFaxManager.stop()
         qrManager.stop()
+        lanManager.stop()
         store.setTransferListener(null)
         disableReaderMode()
         super.onDestroy()

@@ -1,6 +1,6 @@
 # 📲 贴贴
 
-两台 Android 手机贴一下，交换文字或文件。没有 NFC 时可用 4-FSK 声波传输文字/文件、用 OFDM 声波传真图片，或用动态二维码（屏幕对相机）传输数据。
+两台 Android 手机贴一下，交换文字或文件。没有 NFC 时可用 4-FSK 声波传输文字/文件、用 OFDM 声波传真图片、用动态二维码（屏幕对相机）传输数据，或在同一 Wi-Fi 下用局域网与 LocalSend 互传。
 
 这就是我绞尽脑汁写出来的**README.md**
 
@@ -26,6 +26,9 @@
 
 [decimen-optical-transfer](https://github.com/bashalarmistalt/decimen-optical-transfer)
 动态二维码传输兼容其光传输线格式 v3（喷泉码 + DCF2 容器），两端可互通
+
+[LocalSend](https://github.com/localsend/localsend)
+局域网传输实现其协议 v2.2（组播发现 + HTTP 收发 + 自签证书 mTLS），与官方客户端互通
 
 > [!CAUTION]
 > APK 使用私有发布密钥签名（v0.5.6 起），只从 Releases 下载。支持 Android 7.0（API 24）及以上。

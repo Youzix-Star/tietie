@@ -107,6 +107,51 @@ data class QrUiState(
     val sentFrames: Int = 0,
 )
 
+/** Which side of the local-network (LocalSend) transfer this phone plays. */
+enum class LanRole(val key: String) {
+    SEND("send"),
+    RECEIVE("receive");
+
+    companion object {
+        fun fromKey(key: String?): LanRole = if (key == RECEIVE.key) RECEIVE else SEND
+    }
+}
+
+/** One LocalSend peer found on the local network. */
+data class LanDevice(
+    val id: String,
+    val alias: String,
+    val model: String = "",
+    val deviceType: String = "mobile",
+    val ip: String,
+    val port: Int,
+    val protocol: String = "http",
+    val fingerprint: String = "",
+)
+
+data class LanUiState(
+    val role: LanRole = LanRole.SEND,
+    val running: Boolean = false,
+    val discovering: Boolean = false,
+    val statusText: String = "",
+    val statusTone: StatusTone = StatusTone.NEUTRAL,
+    val localAlias: String = "",
+    val devices: List<LanDevice> = emptyList(),
+    val selectedId: String? = null,
+    val transferName: String = "",
+    val transferBytes: Long = 0L,
+    val transferTotal: Long = 0L,
+    val progress: Float = 0f,
+    val progressText: String = "",
+    val elapsedMs: Long = 0L,
+    val speedKbPerSec: Float = 0f,
+    val peerName: String = "",
+    val pinRequired: Boolean = false,
+    val pinError: Boolean = false,
+    val filesDone: Int = 0,
+    val filesTotal: Int = 0,
+)
+
 data class TieTieUiState(
     val statusText: String = "",
     val statusTone: StatusTone = StatusTone.NEUTRAL,
@@ -127,4 +172,5 @@ data class TieTieUiState(
     val audio: AudioUiState = AudioUiState(),
     val imageFax: ImageFaxUiState = ImageFaxUiState(),
     val qr: QrUiState = QrUiState(),
+    val lan: LanUiState = LanUiState(),
 )
