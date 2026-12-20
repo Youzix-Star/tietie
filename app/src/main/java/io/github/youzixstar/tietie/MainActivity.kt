@@ -1,13 +1,14 @@
 package io.github.youzixstar.tietie
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.content.ComponentName
 import android.app.role.RoleManager
 import android.net.Uri
 import android.nfc.NfcAdapter
@@ -32,7 +33,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import io.github.youzixstar.tietie.audio.AudioTransferManager
 import io.github.youzixstar.tietie.protocol.Apdus
 import io.github.youzixstar.tietie.protocol.FileEvent
 import io.github.youzixstar.tietie.protocol.FileNames
@@ -91,6 +94,20 @@ class MainActivity : ComponentActivity() {
             if (uri != null) handlePickedFile(uri)
         }
 
+    private lateinit var audioManager: AudioTransferManager
+    private var pendingAudioStart = false
+
+    private val recordAudioPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!pendingAudioStart) return@registerForActivityResult
+            pendingAudioStart = false
+            if (granted) {
+                audioManager.start()
+            } else {
+                audioManager.permissionDenied()
+            }
+        }
+
     // ------------------------------------------------------------------ lifecycle
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,6 +118,12 @@ class MainActivity : ComponentActivity() {
         store = Store.get(this)
         store.setTransferListener {
             mainHandler.post { refreshFromStore() }
+        }
+        audioManager = AudioTransferManager(this, store) { audioState ->
+            postUi {
+                uiState = uiState.copy(audio = audioState)
+                keepScreenOn(audioState.running || readerActive)
+            }
         }
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         initialOutboxText = store.getOutbox()
@@ -164,6 +187,8 @@ class MainActivity : ComponentActivity() {
                     store.setMonetEnabled(enabled)
                     refreshFromStore()
                 },
+                onAudioRoleChange = { role -> audioManager.setRole(role) },
+                onAudioToggle = { onAudioToggle() },
             )
             }
         }
@@ -202,12 +227,14 @@ class MainActivity : ComponentActivity() {
             .unregisterOnSharedPreferenceChangeListener(prefsListener)
         synchronized(readerLock) { readerActive = false }
         disableReaderMode()
+        audioManager.stop()
         keepScreenOn(false)
         updateRuntime()
     }
 
     override fun onDestroy() {
         Logs.i(TAG, "onDestroy")
+        audioManager.stop()
         store.setTransferListener(null)
         disableReaderMode()
         super.onDestroy()
@@ -427,6 +454,7 @@ class MainActivity : ComponentActivity() {
             uiState = uiState.copy(
                 history = store.getHistory(),
                 outboxMode = store.getOutboxMode(),
+                outboxText = store.getOutbox(),
                 outgoingFile = store.getOutgoingFile(),
                 incomingFile = store.getIncomingFile(),
                 hasNfc = nfcAdapter != null,
@@ -453,6 +481,25 @@ class MainActivity : ComponentActivity() {
 
     private fun setStatus(text: String, tone: StatusTone) {
         postUi { uiState = uiState.copy(statusText = text, statusTone = tone) }
+    }
+
+    private fun onAudioToggle() {
+        val audio = uiState.audio
+        if (audio.running) {
+            Logs.i(TAG, "user action: stop audio role=${audio.role}")
+            audioManager.stop()
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            Logs.i(TAG, "user action: start audio role=${audio.role}")
+            audioManager.start()
+        } else {
+            Logs.i(TAG, "requesting RECORD_AUDIO permission for audio role=${audio.role}")
+            pendingAudioStart = true
+            recordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     private fun refreshIdleStatus() {

@@ -525,41 +525,106 @@ class Store private constructor(context: Context) {
                 )
             }
 
-            is TransferEnvelope.Payload.FileChunk -> {
-                Logs.i(
-                    TAG,
-                    "receiveFromPeer: FILE chunk name='${payloadValue.name}' id=${payloadValue.transferId} " +
-                        "off=${payloadValue.offset} len=${payloadValue.data.size}B total=${payloadValue.totalSize}",
-                )
-                val result = assembler.receive(payloadValue)
-                Logs.i(
-                    TAG,
-                    "FileAssembler result: event=${result.event} name='${result.fileName}' " +
-                        "received=${result.received}/${result.total} final=${result.finalPath}",
-                )
-                if (result.event == FileEvent.COMPLETED && result.finalPath != null) {
-                    addHistoryEntry(
-                        HistoryEntry(
-                            time = now,
-                            kind = HistoryKind.FILE,
-                            fileName = result.fileName,
-                            fileSize = result.total,
-                            filePath = result.finalPath,
-                        ),
-                    )
-                    Logs.i(
-                        TAG,
-                        "incoming file completed: '${result.fileName}' ${result.total}B -> ${result.finalPath}",
-                    )
-                }
-                ReceiveSummary(
-                    fileEvent = result.event,
-                    fileName = result.fileName,
-                    fileReceived = result.received,
-                    fileTotal = result.total,
-                )
-            }
+            is TransferEnvelope.Payload.FileChunk -> applyFileChunkLocked(payloadValue, now)
         }
+    }
+
+    /** Writes one assembled file chunk and records history when the file completes. */
+    private fun applyFileChunkLocked(
+        payloadValue: TransferEnvelope.Payload.FileChunk,
+        now: Long,
+    ): ReceiveSummary {
+        Logs.i(
+            TAG,
+            "FILE chunk name='${payloadValue.name}' id=${payloadValue.transferId} " +
+                "off=${payloadValue.offset} len=${payloadValue.data.size}B total=${payloadValue.totalSize}",
+        )
+        val result = assembler.receive(payloadValue)
+        Logs.i(
+            TAG,
+            "FileAssembler result: event=${result.event} name='${result.fileName}' " +
+                "received=${result.received}/${result.total} final=${result.finalPath}",
+        )
+        if (result.event == FileEvent.COMPLETED && result.finalPath != null) {
+            addHistoryEntry(
+                HistoryEntry(
+                    time = now,
+                    kind = HistoryKind.FILE,
+                    fileName = result.fileName,
+                    fileSize = result.total,
+                    filePath = result.finalPath,
+                ),
+            )
+            Logs.i(
+                TAG,
+                "incoming file completed: '${result.fileName}' ${result.total}B -> ${result.finalPath}",
+            )
+        }
+        return ReceiveSummary(
+            fileEvent = result.event,
+            fileName = result.fileName,
+            fileReceived = result.received,
+            fileTotal = result.total,
+        )
+    }
+
+    // ------------------------------------------------------------------ audio transfer
+
+    /** Reads [length] bytes of the current outgoing file at [offset] for an audio frame. */
+    @Synchronized
+    fun readOutgoingFileBytes(offset: Long, length: Int): ByteArray? {
+        val file = getOutgoingFile() ?: return null
+        if (length <= 0 || offset < 0 || offset >= file.totalSize) return null
+        return readUriRange(file.uri, offset, length)
+    }
+
+    /**
+     * Advances the outgoing file after the peer acknowledged one audio chunk.
+     * Mirrors [completeOutgoingSessionLocked] but is driven by the audio link's
+     * per-frame acknowledgement instead of an NFC tap.
+     */
+    fun advanceOutgoingFileOffset(transferId: Long, fromOffset: Long, length: Int): Boolean {
+        val changed = synchronized(this) {
+            if (length <= 0) return false
+            val file = getOutgoingFile()
+            if (file == null) {
+                Logs.w(TAG, "advanceOutgoingFileOffset: outgoing file missing")
+                return false
+            }
+            if (file.transferId != transferId || file.sentOffset != fromOffset) {
+                Logs.w(
+                    TAG,
+                    "advanceOutgoingFileOffset: mismatch id=$transferId/$file.transferId " +
+                        "off=$fromOffset/${file.sentOffset}",
+                )
+                return false
+            }
+            val next = (fromOffset + length).coerceAtMost(file.totalSize)
+            Logs.i(
+                TAG,
+                "audio outgoing file '${file.name}' advance: $fromOffset -> $next / ${file.totalSize}",
+            )
+            saveOutgoingFile(file.copy(sentOffset = next))
+            true
+        }
+        if (changed) notifyTransferChanged()
+        return changed
+    }
+
+    /** Applies one file chunk received over the audio link. */
+    fun receiveAudioFileChunk(
+        chunk: TransferEnvelope.Payload.FileChunk,
+        now: Long = System.currentTimeMillis(),
+    ): ReceiveSummary {
+        val summary = synchronized(this) { applyFileChunkLocked(chunk, now) }
+        notifyTransferChanged()
+        return summary
+    }
+
+    /** Stores a text message fully assembled from audio frames. */
+    fun receiveAudioText(text: String, now: Long = System.currentTimeMillis()) {
+        synchronized(this) { addReceivedTextInternal(text, now) }
+        notifyTransferChanged()
     }
 
     /**

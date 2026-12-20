@@ -8,6 +8,8 @@
     <!-- NFC for tap-to-transfer; INTERNET is only used to check GitHub Releases. -->
     <uses-permission android:name="android.permission.NFC" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 声波传输用麦克风接收确认音与数据；不联网、不录音存储。 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- NFC 不是硬性要求：无 NFC 设备也能安装查看界面，主页会提示「这台手机没有 NFC」。 -->
     <uses-feature
@@ -15,6 +17,9 @@
         android:required="false" />
     <uses-feature
         android:name="android.hardware.nfc.hce"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.microphone"
         android:required="false" />
 
     <application

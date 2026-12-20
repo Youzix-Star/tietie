@@ -107,6 +107,7 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import java.io.File
+import io.github.youzixstar.tietie.AudioRole
 import io.github.youzixstar.tietie.BuildConfig
 import io.github.youzixstar.tietie.HistoryEntry
 import io.github.youzixstar.tietie.HistoryKind
@@ -140,6 +141,9 @@ private sealed interface TieTieRoute : NavKey {
     data object Main : TieTieRoute
 
     @Serializable
+    data object Audio : TieTieRoute
+
+    @Serializable
     data object About : TieTieRoute
 
     @Serializable
@@ -169,6 +173,8 @@ fun TieTieApp(
     onChunkKbChange: (Int) -> Unit,
     onAutoUpdateChange: (Boolean) -> Unit,
     onMonetChange: (Boolean) -> Unit,
+    onAudioRoleChange: (AudioRole) -> Unit,
+    onAudioToggle: () -> Unit,
 ) {
     TieTieTheme(monet = state.monet) {
         val isDark = isSystemInDarkTheme()
@@ -214,6 +220,7 @@ fun TieTieApp(
                     .fillMaxSize()
                     .layerBackdropIfAvailable(pageBackdrop),
                 onBack = {
+                    if (state.audio.running) onAudioToggle()
                     if (backStack.size > 1) backStack.removeLastOrNull() else activity?.finish()
                 },
                 transition = NavTransitions.MiuixDefault,
@@ -241,6 +248,21 @@ fun TieTieApp(
                         onDismissNfcHelp = onDismissNfcHelp,
                         menuAnchor = menuAnchor,
                         onToggleSettingsMenu = { showSettingsMenu = !showSettingsMenu },
+                    )
+                }
+                entry<TieTieRoute.Audio> {
+                    AudioScreen(
+                        state = state,
+                        isDark = isDark,
+                        glassStyle = glassStyle,
+                        pageBackdrop = pageBackdrop,
+                        onRoleChange = onAudioRoleChange,
+                        onToggle = onAudioToggle,
+                        onRestartFile = onRestartOutgoingFile,
+                        onClose = {
+                            if (state.audio.running) onAudioToggle()
+                            backStack.removeLastOrNull()
+                        },
                     )
                 }
                 entry<TieTieRoute.About> {
@@ -329,6 +351,18 @@ fun TieTieApp(
                                 text = "自动检查更新",
                                 selected = state.autoUpdate,
                                 onClick = { onAutoUpdateChange(!state.autoUpdate) },
+                            ),
+                        ),
+                    ),
+                    DropdownEntry(
+                        items = listOf(
+                            DropdownItem(
+                                text = "声波传输",
+                                summary = "用声音代替 NFC",
+                                onClick = {
+                                    showSettingsMenu = false
+                                    backStack.add(TieTieRoute.Audio)
+                                },
                             ),
                         ),
                     ),
@@ -795,7 +829,7 @@ private fun StatusCard(
 }
 
 @Composable
-private fun IncomingFileCard(file: IncomingFile, modifier: Modifier = Modifier) {
+internal fun IncomingFileCard(file: IncomingFile, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
     val fraction = if (file.totalSize > 0) {
         (file.receivedOffset.toFloat() / file.totalSize.toFloat()).coerceIn(0f, 1f)
@@ -1173,7 +1207,7 @@ private fun TextAction(
 }
 
 @Composable
-private fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
+internal fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
     val animated by animateFloatAsState(
         targetValue = fraction.coerceIn(0f, 1f),
