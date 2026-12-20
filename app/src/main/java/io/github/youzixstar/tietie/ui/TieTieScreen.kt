@@ -105,6 +105,7 @@ import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.File
+import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.SoundWave
 import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
@@ -117,6 +118,7 @@ import java.io.File
 import io.github.youzixstar.tietie.AudioRole
 import io.github.youzixstar.tietie.BuildConfig
 import io.github.youzixstar.tietie.HistoryEntry
+import io.github.youzixstar.tietie.ImageFaxRole
 import io.github.youzixstar.tietie.HistoryKind
 import io.github.youzixstar.tietie.NfcIssue
 import io.github.youzixstar.tietie.OutboxMode
@@ -178,6 +180,7 @@ fun TieTieApp(
     onMonetChange: (Boolean) -> Unit,
     onAudioRoleChange: (AudioRole) -> Unit,
     onAudioToggle: () -> Unit,
+    imageFaxActions: ImageFaxActions,
 ) {
     TieTieTheme(monet = state.monet) {
         val isDark = isSystemInDarkTheme()
@@ -225,6 +228,7 @@ fun TieTieApp(
                     .layerBackdropIfAvailable(pageBackdrop),
                 onBack = {
                     if (state.audio.running) onAudioToggle()
+                    if (state.imageFax.running) imageFaxActions.onToggle()
                     if (backStack.size > 1) backStack.removeLastOrNull() else activity?.finish()
                 },
                 transition = NavTransitions.MiuixDefault,
@@ -253,6 +257,7 @@ fun TieTieApp(
                         onDismissNfcHelp = onDismissNfcHelp,
                         onAudioRoleChange = onAudioRoleChange,
                         onAudioToggle = onAudioToggle,
+                        imageFaxActions = imageFaxActions,
                         menuAnchor = menuAnchor,
                         onToggleSettingsMenu = { showSettingsMenu = !showSettingsMenu },
                     )
@@ -396,7 +401,7 @@ fun TieTieApp(
     }
 }
 
-private enum class TransferMode { NFC, AUDIO }
+private enum class TransferMode { NFC, AUDIO, IMAGE }
 
 private val NfcNavIcon: ImageVector by lazy {
     ImageVector.Builder(
@@ -440,6 +445,7 @@ private fun TieTieMainScreen(
     onDismissNfcHelp: () -> Unit,
     onAudioRoleChange: (AudioRole) -> Unit,
     onAudioToggle: () -> Unit,
+    imageFaxActions: ImageFaxActions,
     menuAnchor: GlassPopupAnchor,
     onToggleSettingsMenu: () -> Unit,
 ) {
@@ -450,12 +456,18 @@ private fun TieTieMainScreen(
     val fileListState = rememberLazyListState()
     val audioSendListState = rememberLazyListState()
     val audioReceiveListState = rememberLazyListState()
+    val imageSendListState = rememberLazyListState()
+    val imageReceiveListState = rememberLazyListState()
     val nfcPagerState = rememberPagerState(
         initialPage = if (state.outboxMode == OutboxMode.FILE) 1 else 0,
         pageCount = { 2 },
     )
     val audioPagerState = rememberPagerState(
         initialPage = if (state.audio.role == AudioRole.RECEIVE) 1 else 0,
+        pageCount = { 2 },
+    )
+    val imagePagerState = rememberPagerState(
+        initialPage = if (state.imageFax.role == ImageFaxRole.RECEIVE) 1 else 0,
         pageCount = { 2 },
     )
     val scope = rememberCoroutineScope()
@@ -471,23 +483,33 @@ private fun TieTieMainScreen(
         OutboxMode.FILE -> state.outgoingFile != null && !state.outgoingFile.completed
     }
 
-    val activePager = if (transferMode == TransferMode.NFC) nfcPagerState else audioPagerState
+    val imageFax = state.imageFax
+    val activePager = when (transferMode) {
+        TransferMode.NFC -> nfcPagerState
+        TransferMode.AUDIO -> audioPagerState
+        TransferMode.IMAGE -> imagePagerState
+    }
     val canScrollBackward by remember(
         transferMode,
         nfcPagerState,
         audioPagerState,
+        imagePagerState,
         textListState,
         fileListState,
         audioSendListState,
         audioReceiveListState,
+        imageSendListState,
+        imageReceiveListState,
         scrollBehavior,
     ) {
         derivedStateOf {
             val active = when {
                 transferMode == TransferMode.NFC && nfcPagerState.currentPage == 0 -> textListState
                 transferMode == TransferMode.NFC -> fileListState
-                audioPagerState.currentPage == 0 -> audioSendListState
-                else -> audioReceiveListState
+                transferMode == TransferMode.AUDIO && audioPagerState.currentPage == 0 -> audioSendListState
+                transferMode == TransferMode.AUDIO -> audioReceiveListState
+                imagePagerState.currentPage == 0 -> imageSendListState
+                else -> imageReceiveListState
             }
             active.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f
         }
@@ -507,10 +529,18 @@ private fun TieTieMainScreen(
             if (page == 1) focusManager.clearFocus()
         }
     }
+    LaunchedEffect(imagePagerState) {
+        snapshotFlow { imagePagerState.settledPage }.collect { page ->
+            val role = if (page == 1) ImageFaxRole.RECEIVE else ImageFaxRole.SEND
+            if (role != state.imageFax.role) imageFaxActions.onRoleChange(role)
+            if (page == 1) focusManager.clearFocus()
+        }
+    }
 
-    // 音频模式下按返回键先回到 NFC 模式，而不是直接退出。
-    BackHandler(enabled = transferMode == TransferMode.AUDIO) {
+    // 音频 / 图片模式下按返回键先回到 NFC 模式，而不是直接退出。
+    BackHandler(enabled = transferMode != TransferMode.NFC) {
         if (audio.running) onAudioToggle()
+        if (imageFax.running) imageFaxActions.onToggle()
         focusManager.clearFocus()
         onTransferModeChange(TransferMode.NFC)
     }
@@ -522,7 +552,11 @@ private fun TieTieMainScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             GlassTopAppBar(
-                title = if (transferMode == TransferMode.NFC) "贴贴" else "声波传输",
+                title = when (transferMode) {
+                    TransferMode.NFC -> "贴贴"
+                    TransferMode.AUDIO -> "声波传输"
+                    TransferMode.IMAGE -> "图片传真"
+                },
                 isContentScrolled = canScrollBackward,
                 expandable = transferMode == TransferMode.NFC,
                 progressiveBlur = true,
@@ -552,21 +586,32 @@ private fun TieTieMainScreen(
                     }
                 },
                 bottomContent = {
-                    val tabs = if (transferMode == TransferMode.NFC) {
-                        listOf("文字", "文件")
-                    } else {
-                        listOf("发送", "接收")
+                    val tabs = when (transferMode) {
+                        TransferMode.NFC -> listOf("文字", "文件")
+                        TransferMode.AUDIO, TransferMode.IMAGE -> listOf("发送", "接收")
                     }
                     val onSelectTab: (Int) -> Unit = { index ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        if (transferMode == TransferMode.NFC) {
-                            if (index == 1) focusManager.clearFocus()
-                            scope.launch { nfcPagerState.animateScrollToPage(index) }
-                            onModeSelected(if (index == 1) OutboxMode.FILE else OutboxMode.TEXT)
-                        } else if (!audio.running) {
-                            if (index == 1) focusManager.clearFocus()
-                            scope.launch { audioPagerState.animateScrollToPage(index) }
-                            onAudioRoleChange(if (index == 1) AudioRole.RECEIVE else AudioRole.SEND)
+                        when (transferMode) {
+                            TransferMode.NFC -> {
+                                if (index == 1) focusManager.clearFocus()
+                                scope.launch { nfcPagerState.animateScrollToPage(index) }
+                                onModeSelected(if (index == 1) OutboxMode.FILE else OutboxMode.TEXT)
+                            }
+
+                            TransferMode.AUDIO -> if (!audio.running) {
+                                if (index == 1) focusManager.clearFocus()
+                                scope.launch { audioPagerState.animateScrollToPage(index) }
+                                onAudioRoleChange(if (index == 1) AudioRole.RECEIVE else AudioRole.SEND)
+                            }
+
+                            TransferMode.IMAGE -> if (!imageFax.running) {
+                                if (index == 1) focusManager.clearFocus()
+                                scope.launch { imagePagerState.animateScrollToPage(index) }
+                                imageFaxActions.onRoleChange(
+                                    if (index == 1) ImageFaxRole.RECEIVE else ImageFaxRole.SEND,
+                                )
+                            }
                         }
                     }
                     val tabModifier = Modifier
@@ -600,8 +645,8 @@ private fun TieTieMainScreen(
                     .imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (transferMode == TransferMode.NFC) {
-                    TapActionBar(
+                when (transferMode) {
+                    TransferMode.NFC -> TapActionBar(
                         scanning = state.scanning,
                         exchanging = state.exchanging,
                         enabled = state.hasNfc,
@@ -609,14 +654,25 @@ private fun TieTieMainScreen(
                         backdrop = contentBackdrop,
                         onTap = onTapAction,
                     )
-                } else {
-                    AudioActionBar(
+
+                    TransferMode.AUDIO -> AudioActionBar(
                         role = audio.role,
                         running = audio.running,
                         enabled = if (audio.role == AudioRole.RECEIVE) true else audio.running || canSendAudio,
                         style = glassStyle,
                         backdrop = contentBackdrop,
                         onToggle = onAudioToggle,
+                    )
+
+                    TransferMode.IMAGE -> ImageFaxActionBar(
+                        role = imageFax.role,
+                        running = imageFax.running,
+                        enabled = imageFax.running ||
+                            imageFax.role == ImageFaxRole.RECEIVE ||
+                            (imageFax.imagePreviewPath != null && !imageFax.preparing),
+                        style = glassStyle,
+                        backdrop = contentBackdrop,
+                        onToggle = imageFaxActions.onToggle,
                     )
                 }
                 TransferModeBar(
@@ -625,7 +681,8 @@ private fun TieTieMainScreen(
                     style = glassStyle,
                     onSelect = { target ->
                         if (target != transferMode) {
-                            if (audio.running) onAudioToggle()
+                            if (audio.running && target != TransferMode.AUDIO) onAudioToggle()
+                            if (imageFax.running && target != TransferMode.IMAGE) imageFaxActions.onToggle()
                             focusManager.clearFocus()
                             onTransferModeChange(target)
                         }
@@ -660,8 +717,8 @@ private fun TieTieMainScreen(
                 .layerBackdropIfAvailable(contentBackdrop),
         ) {
             TieTieBackground(isDark = isDark)
-            if (transferMode == TransferMode.NFC) {
-                HorizontalPager(
+            when (transferMode) {
+                TransferMode.NFC -> HorizontalPager(
                     state = nfcPagerState,
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
@@ -688,8 +745,8 @@ private fun TieTieMainScreen(
                         onShowNfcHelp = onShowNfcHelp,
                     )
                 }
-            } else {
-                HorizontalPager(
+
+                TransferMode.AUDIO -> HorizontalPager(
                     state = audioPagerState,
                     userScrollEnabled = !audio.running,
                     modifier = Modifier.fillMaxSize(),
@@ -722,6 +779,32 @@ private fun TieTieMainScreen(
                         )
                     }
                 }
+
+                TransferMode.IMAGE -> HorizontalPager(
+                    state = imagePagerState,
+                    userScrollEnabled = !imageFax.running,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    if (page == 0) {
+                        ImageFaxSendPage(
+                            state = state,
+                            listState = imageSendListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            backdrop = contentBackdrop,
+                            glassStyle = glassStyle,
+                            actions = imageFaxActions,
+                        )
+                    } else {
+                        ImageFaxReceivePage(
+                            state = state,
+                            listState = imageReceiveListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            actions = imageFaxActions,
+                        )
+                    }
+                }
             }
         }
     }
@@ -737,9 +820,17 @@ private fun TransferModeBar(
     onSelect: (TransferMode) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val selected = if (mode == TransferMode.AUDIO) 1 else 0
+    val selected = when (mode) {
+        TransferMode.NFC -> 0
+        TransferMode.AUDIO -> 1
+        TransferMode.IMAGE -> 2
+    }
     val onSelectIndex: (Int) -> Unit = { index ->
-        val target = if (index == 1) TransferMode.AUDIO else TransferMode.NFC
+        val target = when (index) {
+            1 -> TransferMode.AUDIO
+            2 -> TransferMode.IMAGE
+            else -> TransferMode.NFC
+        }
         if (target != mode) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onSelect(target)
@@ -757,6 +848,11 @@ private fun TransferModeBar(
                     icon = MiuixIcons.Symbol.SoundWave.toImageVector(),
                     label = "音频",
                     contentDescription = "音频传输",
+                ),
+                GlassNavigationItem(
+                    icon = MiuixIcons.Symbol.Image.toImageVector(),
+                    label = "图片",
+                    contentDescription = "图片传真",
                 ),
             ),
             selectedIndex = selected,
@@ -780,6 +876,12 @@ private fun TransferModeBar(
                 onClick = { onSelectIndex(1) },
                 icon = MiuixIcons.Symbol.SoundWave.toImageVector(),
                 label = "音频",
+            )
+            NavigationBarItem(
+                selected = selected == 2,
+                onClick = { onSelectIndex(2) },
+                icon = MiuixIcons.Symbol.Image.toImageVector(),
+                label = "图片",
             )
         }
     }

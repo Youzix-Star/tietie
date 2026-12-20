@@ -17,7 +17,11 @@ internal object AudioOutput {
      * Plays [samples] monotonically and blocks until they have been rendered
      * (or [cancelled] becomes true). Returns true when playback finished.
      */
-    fun play(samples: ShortArray, cancelled: () -> Boolean): Boolean {
+    fun play(
+        samples: ShortArray,
+        onProgress: ((Float) -> Unit)? = null,
+        cancelled: () -> Boolean,
+    ): Boolean {
         if (samples.isEmpty() || cancelled()) return false
         val minBuffer = AudioTrack.getMinBufferSize(
             SAMPLE_RATE,
@@ -66,6 +70,7 @@ internal object AudioOutput {
                     break
                 }
                 offset += written
+                onProgress?.invoke(offset.toFloat() / samples.size)
             }
             if (offset < samples.size) return false
             val deadline = SystemClock.elapsedRealtime() +
@@ -83,6 +88,20 @@ internal object AudioOutput {
             runCatching { track.flush() }
             runCatching { track.release() }
         }
+    }
+
+    /** Plays normalized [-1, 1] 48 kHz mono samples, reporting playback progress. */
+    fun playNormalized(
+        samples: DoubleArray,
+        cancelled: () -> Boolean,
+        onProgress: (Float) -> Unit,
+    ): Boolean {
+        val pcm = ShortArray(samples.size)
+        for (i in samples.indices) {
+            val v = samples[i].coerceIn(-1.0, 1.0)
+            pcm[i] = Math.round(v * 32767.0).toInt().toShort()
+        }
+        return play(pcm, onProgress, cancelled)
     }
 }
 

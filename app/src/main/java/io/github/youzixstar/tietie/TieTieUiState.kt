@@ -33,6 +33,44 @@ data class AudioUiState(
     val retries: Int = 0,
 )
 
+/** Which side of the OFDM image fax this phone plays. */
+enum class ImageFaxRole(val key: String) {
+    SEND("send"),
+    RECEIVE("receive");
+
+    companion object {
+        fun fromKey(key: String?): ImageFaxRole = if (key == RECEIVE.key) RECEIVE else SEND
+    }
+}
+
+data class ImageFaxUiState(
+    val role: ImageFaxRole = ImageFaxRole.SEND,
+    val running: Boolean = false,
+    val statusText: String = "",
+    val statusTone: StatusTone = StatusTone.NEUTRAL,
+    val progress: Float = 0f,
+    val progressText: String = "",
+    val profileId: Int = 2,
+    val gray: Boolean = true,
+    val maxDim: Int = 1280,
+    val imageName: String = "",
+    val preparing: Boolean = false,
+    val imagePreviewPath: String? = null,
+    val imagePreviewRev: Int = 0,
+    val imageWidth: Int = 0,
+    val imageHeight: Int = 0,
+    val jpegBytes: Int = 0,
+    val durationMs: Int = 0,
+    val receivedPreviewPath: String? = null,
+    val receivedPreviewRev: Int = 0,
+    val receivedWidth: Int = 0,
+    val receivedHeight: Int = 0,
+    val receivedProfile: String = "",
+    val receivedInfo: String = "",
+    val receivedCrcOk: Boolean = false,
+    val receivedCanSave: Boolean = false,
+)
+
 data class TieTieUiState(
     val statusText: String = "",
     val statusTone: StatusTone = StatusTone.NEUTRAL,
@@ -51,4 +89,5 @@ data class TieTieUiState(
     val autoUpdate: Boolean = true,
     val monet: Boolean = true,
     val audio: AudioUiState = AudioUiState(),
+    val imageFax: ImageFaxUiState = ImageFaxUiState(),
 )
