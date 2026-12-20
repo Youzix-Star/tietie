@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -139,28 +138,11 @@ internal fun AudioScreen(
                             cornerRadius = 24.dp,
                             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                         ) {
-                            Column {
-                                Text(
-                                    text = "4-FSK 声波",
-                                    style = MiuixTheme.textStyles.subtitle,
-                                    color = colors.onSurface,
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = "每 2 bit 映射为一个频率（1200 / 1500 / 1800 / 2100 Hz），" +
-                                        "每秒 200 个符号由扬声器播放，另一端麦克风采样后按频谱解调。" +
-                                        "每帧含 CRC32，接收端用 3600 / 2700 Hz 短音回 ACK / NAK。" +
-                                        "实际约 35–40 字节/秒，只用音频输入输出。",
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = colors.onSurfaceSecondary,
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = "两侧都要麦克风权限；接收端先点「开始聆听」，发送端再点「开始发送」。",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = colors.primary,
-                                )
-                            }
+                            Text(
+                                text = "4-FSK 声波",
+                                style = MiuixTheme.textStyles.subtitle,
+                                color = colors.onSurface,
+                            )
                         }
                     }
 
@@ -356,12 +338,6 @@ private fun SendPanel(
                         text = "从头发送",
                         onClick = onRestartFile,
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "（已发送的会重发）",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = colors.onSurfaceSecondary,
-                    )
                 }
             }
             AudioStatusBlock(state = state)
@@ -387,12 +363,6 @@ private fun ReceivePanel(
                 text = "接收",
                 style = MiuixTheme.textStyles.subtitle,
                 color = colors.onSurface,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "先点「开始聆听」，等待对方发送。中途重启后，发送端需重新开始。",
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onSurfaceSecondary,
             )
             if (incoming != null && !incoming.completed) {
                 Spacer(Modifier.height(10.dp))
