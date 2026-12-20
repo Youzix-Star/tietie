@@ -9,12 +9,13 @@
     <uses-permission android:name="android.permission.NFC" />
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- NFC 不是硬性要求：无 NFC 设备也能安装查看界面，主页会提示「这台手机没有 NFC」。 -->
     <uses-feature
         android:name="android.hardware.nfc"
-        android:required="true" />
+        android:required="false" />
     <uses-feature
         android:name="android.hardware.nfc.hce"
-        android:required="true" />
+        android:required="false" />
 
     <application
         android:allowBackup="false"

@@ -245,8 +245,13 @@ private fun Modifier.welcomeEntrance(
     if (fraction < 1f) {
         val margin = blur * 3f
         outsets = LayerOutsets(left = margin, top = margin, right = margin, bottom = margin)
-        val radius = blur.toPx() * (1f - fraction)
-        renderEffect = BlurEffect(radius, radius, TileMode.Decal)
+        // RenderEffect 只有 Android 12+ 支持；旧系统只做透明度/位移动画，避免层效果拖慢或异常。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val radius = blur.toPx() * (1f - fraction)
+            renderEffect = BlurEffect(radius, radius, TileMode.Decal)
+        } else {
+            renderEffect = null
+        }
     } else {
         outsets = LayerOutsets.Zero
         renderEffect = null

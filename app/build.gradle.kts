@@ -21,8 +21,8 @@ android {
         // 向下兼容到 Android 7.0 (API 24)；OS4 玻璃/模糊在 API 33 以下自动退回纯色表面。
         minSdk = 24
         targetSdk = 37
-        versionCode = 25
-        versionName = "0.5.8"
+        versionCode = 26
+        versionName = "0.5.9"
     }
 
     compileOptions {

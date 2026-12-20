@@ -1,5 +1,10 @@
 # 📝 更新日志
 
+## v0.5.9 (2026-12-20)
+* 修复 Android 12 以下（含 EMUI 9.1 / Android 9）启动闪退：启动诊断里的 HCE 服务查询误用了 API 33 的 `ResolveInfoFlags` 重载，改为按系统版本走兼容重载
+* 诊断日志捕获 `LinkageError`，旧系统缺少新 API 时不再拖垮启动
+* NFC 硬件改为非必需（`required=false`），无 NFC 设备也可正常安装并查看界面；欢迎页旧系统跳过 RenderEffect 模糊
+
 ## v0.5.8 (2026-12-20)
 * 安卓版本向下兼容：最低支持 Android 7.0 (API 24)，对齐一中帮；Android 13 以下自动隐藏玻璃背景采样并使用纯色表面，Android 12 以下禁用 Monet 取色
 * 补齐 Android 7–8.0 的 PNG 启动图标，启动画面属性拆到 API 31+ 资源，旧系统不再读取不支持的属性

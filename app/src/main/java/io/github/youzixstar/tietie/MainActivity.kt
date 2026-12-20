@@ -300,6 +300,9 @@ class MainActivity : ComponentActivity() {
             logEnvironmentUnsafe(event)
         } catch (e: Exception) {
             Logs.e(TAG, "logEnvironment failed", e)
+        } catch (e: LinkageError) {
+            // 诊断代码引用了旧系统不存在的 API 时也绝不能拖垮启动。
+            Logs.e(TAG, "logEnvironment failed with LinkageError", e)
         }
     }
 
@@ -386,10 +389,15 @@ class MainActivity : ComponentActivity() {
             Logs.e(TAG, "failed to inspect HCE service registration", e)
         }
         try {
-            val hceServices = pm.queryIntentServices(
-                Intent("android.nfc.cardemulation.action.HOST_APDU_SERVICE"),
-                PackageManager.ResolveInfoFlags.of(0),
-            ).mapNotNull { it.serviceInfo }
+            val hceIntent = Intent("android.nfc.cardemulation.action.HOST_APDU_SERVICE")
+            // queryIntentServices(Intent, ResolveInfoFlags) 是 API 33+；旧系统走
+            // 已废弃的 int flags 重载，否则会抛 NoClassDefFoundError 直接闪退。
+            val hceServices = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentServices(hceIntent, PackageManager.ResolveInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentServices(hceIntent, 0)
+            }.mapNotNull { it.serviceInfo }
             Logs.i(
                 TAG,
                 "HCE services declared: count=${hceServices.size} " +
