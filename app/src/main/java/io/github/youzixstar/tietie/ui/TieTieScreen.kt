@@ -556,7 +556,7 @@ private fun TieTieMainScreen(
 @Composable
 private fun CustomChunkDialog(
     currentKb: Int,
-    backdrop: Backdrop,
+    backdrop: Backdrop?,
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit,
 ) {
@@ -1191,7 +1191,7 @@ private fun TapActionBar(
     exchanging: Boolean,
     enabled: Boolean,
     style: GlassStyle,
-    backdrop: Backdrop,
+    backdrop: Backdrop?,
     onTap: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
