@@ -1,6 +1,7 @@
 package io.github.youzixstar.tietie.ui.welcome
 
 import android.animation.ValueAnimator
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -33,6 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.youzixstar.tietie.R
 import io.github.youzixstar.tietie.ui.effect.BgEffectBackground
+import io.github.youzixstar.tietie.ui.layerBackdropIfAvailable
+import io.github.youzixstar.tietie.ui.rememberTieTieBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,7 +61,10 @@ fun WelcomeScreen(
 ) {
     val leaving = false
     val canEnter = true
-    val animate = remember { ValueAnimator.areAnimatorsEnabled() }
+    val animate = remember {
+        // ValueAnimator.areAnimatorsEnabled() 是 API 26+，旧系统默认按开启动画处理。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ValueAnimator.areAnimatorsEnabled() else true
+    }
     val mark = remember { Animatable(if (animate) 0f else 1f) }
     val title = remember { Animatable(if (animate) 0f else 1f) }
     val action = remember { Animatable(if (animate) 0f else 1f) }
@@ -84,7 +90,7 @@ fun WelcomeScreen(
         }
     }
     val scheme = MiuixTheme.colorScheme
-    val capture = if (remember { isRuntimeShaderSupported() }) rememberLayerBackdrop() else null
+    val capture = rememberTieTieBackdrop()
     val titleBlend = remember(dark) {
         if (dark) {
             listOf(
@@ -110,7 +116,7 @@ fun WelcomeScreen(
             dynamicBackground = true,
             isDark = dark,
             modifier = Modifier.matchParentSize(),
-            bgModifier = capture?.let { Modifier.layerBackdrop(it) } ?: Modifier,
+            bgModifier = Modifier.layerBackdropIfAvailable(capture),
             alpha = { light.value },
         ) { }
         WelcomeGlow(
@@ -127,7 +133,13 @@ fun WelcomeScreen(
                     .onGloballyPositioned {
                         markCenter = it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f)
                     }
-                    .blur(12.dp * (1f - mark.value), BlurredEdgeTreatment.Unbounded),
+                    .then(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Modifier.blur(12.dp * (1f - mark.value), BlurredEdgeTreatment.Unbounded)
+                        } else {
+                            Modifier
+                        },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(

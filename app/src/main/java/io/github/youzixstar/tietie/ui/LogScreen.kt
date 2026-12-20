@@ -76,7 +76,7 @@ internal fun LogScreen(
 ) {
     val colors = MiuixTheme.colorScheme
     val context = LocalContext.current
-    val backdrop = rememberLayerBackdrop()
+    val backdrop = rememberTieTieBackdrop()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -108,7 +108,7 @@ internal fun LogScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop),
+                .layerBackdropIfAvailable(backdrop),
         ) {
             Box(
                 modifier = Modifier

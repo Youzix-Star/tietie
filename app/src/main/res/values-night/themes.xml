@@ -2,8 +2,6 @@
 <resources>
     <style name="Theme.TieTie" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/window_bg_dark</item>
-        <item name="android:windowSplashScreenBackground">@color/window_bg_dark</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>

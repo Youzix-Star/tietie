@@ -86,13 +86,9 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.TIETIE_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.TIETIE_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.TIETIE_KEY_PASSWORD }}
-          LEGACY_KEYSTORE_BASE64: ${{ secrets.TIETIE_LEGACY_KEYSTORE_BASE64 }}
-          LEGACY_STORE_PASSWORD: ${{ secrets.TIETIE_LEGACY_STORE_PASSWORD }}
-          LEGACY_KEY_ALIAS: ${{ secrets.TIETIE_LEGACY_KEY_ALIAS }}
-          LEGACY_KEY_PASSWORD: ${{ secrets.TIETIE_LEGACY_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD LEGACY_KEYSTORE_BASE64 LEGACY_STORE_PASSWORD LEGACY_KEY_ALIAS LEGACY_KEY_PASSWORD; do
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
             if [ -z "${!name:-}" ]; then
               echo "::error::Missing signing secret: $name"
               exit 1
@@ -101,51 +97,15 @@ jobs:
           KEYSTORE_FILE="$RUNNER_TEMP/tietie-release.jks"
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
           chmod 600 "$KEYSTORE_FILE"
-          LEGACY_KEYSTORE_FILE="$RUNNER_TEMP/tietie-legacy.jks"
-          printf '%s' "$LEGACY_KEYSTORE_BASE64" | base64 -d > "$LEGACY_KEYSTORE_FILE"
-          chmod 600 "$LEGACY_KEYSTORE_FILE"
           {
             echo "TIETIE_KEYSTORE_PATH=$KEYSTORE_FILE"
             echo "TIETIE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
             echo "TIETIE_KEY_ALIAS=$KEY_ALIAS"
             echo "TIETIE_KEY_PASSWORD=$KEY_PASSWORD"
-            echo "TIETIE_LEGACY_KEYSTORE_PATH=$LEGACY_KEYSTORE_FILE"
-            echo "TIETIE_LEGACY_STORE_PASSWORD=$LEGACY_STORE_PASSWORD"
-            echo "TIETIE_LEGACY_KEY_ALIAS=$LEGACY_KEY_ALIAS"
-            echo "TIETIE_LEGACY_KEY_PASSWORD=$LEGACY_KEY_PASSWORD"
           } >> "$GITHUB_ENV"
 
       - name: Run JVM unit tests and build release + debug APKs
         run: ./gradlew testDebugUnitTest assembleRelease assembleDebug --no-daemon --stacktrace
-
-      - name: Re-sign release APK with rotation lineage
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDKROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"
-          APKSIGNER="$SDKROOT/build-tools/37.0.0/apksigner"
-          if [ ! -x "$APKSIGNER" ]; then
-            APKSIGNER="$(find "$SDKROOT" -path '*/build-tools/*/apksigner' -type f | sort | tail -n 1)"
-          fi
-          test -x "$APKSIGNER"
-          APK=app/build/outputs/apk/release/app-release.apk
-          # 用旧公开密钥作为祖先密钥、新私有密钥作为当前签名者重签，
-          # 让 v0.5.5 及更早版本可以覆盖安装 v0.5.7+，而不再需要卸载。
-          "$APKSIGNER" sign \
-            --ks "$TIETIE_LEGACY_KEYSTORE_PATH" \
-            --ks-key-alias "$TIETIE_LEGACY_KEY_ALIAS" \
-            --ks-pass env:TIETIE_LEGACY_STORE_PASSWORD \
-            --key-pass env:TIETIE_LEGACY_KEY_PASSWORD \
-            --next-signer \
-            --ks "$TIETIE_KEYSTORE_PATH" \
-            --ks-key-alias "$TIETIE_KEY_ALIAS" \
-            --ks-pass env:TIETIE_KEYSTORE_PASSWORD \
-            --key-pass env:TIETIE_KEY_PASSWORD \
-            --lineage keystore/tietie-lineage.bin \
-            --rotation-min-sdk-version 33 \
-            --out "$APK.rotated" \
-            "$APK"
-          mv "$APK.rotated" "$APK"
 
       - name: Verify release signature
         shell: bash
@@ -157,15 +117,9 @@ jobs:
             APKSIGNER="$(find "$SDKROOT" -path '*/build-tools/*/apksigner' -type f | sort | tail -n 1)"
           fi
           test -x "$APKSIGNER"
-          APK=app/build/outputs/apk/release/app-release.apk
-          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
+          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk)"
           echo "$VERIFY_OUT"
-          echo "$VERIFY_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
           echo "$VERIFY_OUT" | grep -qi "certificate SHA-256 digest: e9136801fa73beba0a7ed417ddc0c1fb50872e8e2fdc6678db739ae36a80a895"
-          LINEAGE_OUT="$("$APKSIGNER" lineage --in "$APK" --print-certs)"
-          echo "$LINEAGE_OUT"
-          echo "$LINEAGE_OUT" | grep -qi "certificate SHA-256 digest: 8af2c7138618a21145110be3caf77c37fc6206fde6b7ee8504a3286456daee6d"
-          echo "$LINEAGE_OUT" | grep -qi "certificate SHA-256 digest: e9136801fa73beba0a7ed417ddc0c1fb50872e8e2fdc6678db739ae36a80a895"
 
       - name: Verify APK outputs
         shell: bash

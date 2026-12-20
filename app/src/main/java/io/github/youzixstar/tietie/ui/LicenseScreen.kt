@@ -71,7 +71,7 @@ internal fun LicenseScreen(
     val libraries by produceLibraries(R.raw.aboutlibraries)
     val colors = MiuixTheme.colorScheme
     var selected by remember { mutableStateOf<Library?>(null) }
-    val backdrop = rememberLayerBackdrop()
+    val backdrop = rememberTieTieBackdrop()
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val listState = rememberLazyListState()
     val scrollProgress by remember {
@@ -91,7 +91,7 @@ internal fun LicenseScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop),
+                .layerBackdropIfAvailable(backdrop),
         ) {
             Box(
                 modifier = Modifier

@@ -1,6 +1,7 @@
 package io.github.youzixstar.tietie.ui
 
 import android.app.Activity
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -171,7 +172,7 @@ fun TieTieApp(
     TieTieTheme(monet = state.monet) {
         val isDark = isSystemInDarkTheme()
         val glassStyle = remember(isDark) { GlassDefaults.style(isDark) }
-        val pageBackdrop = rememberLayerBackdrop()
+        val pageBackdrop = rememberTieTieBackdrop()
         val colors = MiuixTheme.colorScheme
         val backStack = rememberNavBackStack<TieTieRoute>(TieTieRoute.Main)
         val activity = LocalContext.current as? Activity
@@ -210,7 +211,7 @@ fun TieTieApp(
                 backStack = backStack,
                 modifier = Modifier
                     .fillMaxSize()
-                    .layerBackdrop(pageBackdrop),
+                    .layerBackdropIfAvailable(pageBackdrop),
                 onBack = {
                     if (backStack.size > 1) backStack.removeLastOrNull() else activity?.finish()
                 },
@@ -269,6 +270,7 @@ fun TieTieApp(
                 }
             }
 
+            val monetSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val chunkPresets = listOf(4, 8, 16, 32, 48, 63)
             val isPreset = state.chunkKb in chunkPresets
             GlassIconDropdownMenu(
@@ -309,9 +311,14 @@ fun TieTieApp(
                         items = listOf(
                             DropdownItem(
                                 text = "Monet 颜色",
-                                summary = "跟随系统壁纸取色",
-                                selected = state.monet,
-                                onClick = { onMonetChange(!state.monet) },
+                                summary = if (monetSupported) "跟随系统壁纸取色" else "需要 Android 12",
+                                enabled = monetSupported,
+                                selected = monetSupported && state.monet,
+                                onClick = if (monetSupported) {
+                                    { onMonetChange(!state.monet) }
+                                } else {
+                                    null
+                                },
                             ),
                         ),
                     ),
@@ -370,7 +377,7 @@ private fun TieTieMainScreen(
     initialOutboxText: String,
     isDark: Boolean,
     glassStyle: GlassStyle,
-    pageBackdrop: Backdrop,
+    pageBackdrop: Backdrop?,
     onOutboxTextChange: (String) -> Unit,
     onModeSelected: (OutboxMode) -> Unit,
     onTapAction: () -> Unit,
@@ -388,7 +395,7 @@ private fun TieTieMainScreen(
     onToggleSettingsMenu: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val contentBackdrop = rememberLayerBackdrop()
+    val contentBackdrop = rememberTieTieBackdrop()
     val scrollBehavior = MiuixScrollBehavior()
     val textListState = rememberLazyListState()
     val fileListState = rememberLazyListState()
@@ -508,7 +515,7 @@ private fun TieTieMainScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(contentBackdrop),
+                .layerBackdropIfAvailable(contentBackdrop),
         ) {
             TieTieBackground(isDark = isDark)
             HorizontalPager(

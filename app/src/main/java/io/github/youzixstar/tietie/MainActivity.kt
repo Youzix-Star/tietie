@@ -303,6 +303,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    private fun logWalletRole() {
+        val roleManager = runCatching { getSystemService(RoleManager::class.java) }.getOrNull() ?: return
+        val walletAvailable = runCatching {
+            roleManager.isRoleAvailable(RoleManager.ROLE_WALLET)
+        }.getOrDefault(false)
+        val walletSelfHeld = runCatching {
+            roleManager.isRoleHeld(RoleManager.ROLE_WALLET)
+        }.getOrDefault(false)
+        Logs.i(
+            TAG,
+            "walletRole: available=$walletAvailable selfHeld=$walletSelfHeld",
+        )
+    }
+
     private fun logEnvironmentUnsafe(event: String) {
         Logs.i(TAG, "===== TieTie v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) $event =====")
         Logs.i(
@@ -325,8 +340,11 @@ class MainActivity : ComponentActivity() {
             Logs.w(TAG, "NfcAdapter is null (no NFC hardware or service unavailable)")
         } else {
             val enabled = runCatching { adapter.isEnabled }.getOrDefault(false)
-            val secureSupported = runCatching { adapter.isSecureNfcSupported }.getOrDefault(false)
-            val secureEnabled = runCatching { adapter.isSecureNfcEnabled }.getOrDefault(false)
+            val secureNfcApi = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            val secureSupported = secureNfcApi &&
+                runCatching { adapter.isSecureNfcSupported }.getOrDefault(false)
+            val secureEnabled = secureNfcApi &&
+                runCatching { adapter.isSecureNfcEnabled }.getOrDefault(false)
             Logs.i(
                 TAG,
                 "NfcAdapter: enabled=$enabled secureNfcSupported=$secureSupported " +
@@ -340,18 +358,10 @@ class MainActivity : ComponentActivity() {
             onFailure = { "unreadable(${it.javaClass.simpleName})" },
         )
         Logs.i(TAG, "NFC default payment component=$defaultPayment")
-        val roleManager = runCatching { getSystemService(RoleManager::class.java) }.getOrNull()
-        if (roleManager != null) {
-            val walletAvailable = runCatching {
-                roleManager.isRoleAvailable(RoleManager.ROLE_WALLET)
-            }.getOrDefault(false)
-            val walletSelfHeld = runCatching {
-                roleManager.isRoleHeld(RoleManager.ROLE_WALLET)
-            }.getOrDefault(false)
-            Logs.i(
-                TAG,
-                "walletRole: available=$walletAvailable selfHeld=$walletSelfHeld",
-            )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            logWalletRole()
+        } else {
+            Logs.i(TAG, "walletRole: unavailable on API ${Build.VERSION.SDK_INT}")
         }
         try {
             val component = ComponentName(this, NfcCardService::class.java)

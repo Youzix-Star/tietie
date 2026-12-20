@@ -87,7 +87,7 @@ internal fun AboutScreen(
     val listState = rememberLazyListState()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val egg = remember { EggController() }
-    val aboutBackdrop = rememberLayerBackdrop()
+    val aboutBackdrop = rememberTieTieBackdrop()
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     var checkingUpdate by remember { mutableStateOf(false) }
@@ -123,7 +123,7 @@ internal fun AboutScreen(
             isDark = isDark,
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(aboutBackdrop),
+                .layerBackdropIfAvailable(aboutBackdrop),
             effectBackground = true,
             isOs3Effect = true,
         ) {
