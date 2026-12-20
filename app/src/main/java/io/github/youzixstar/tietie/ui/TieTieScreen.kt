@@ -2,6 +2,7 @@ package io.github.youzixstar.tietie.ui
 
 import android.app.Activity
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,7 +54,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
@@ -72,6 +75,8 @@ import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.NavigationBar
+import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.TabRow
@@ -88,6 +93,8 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
@@ -99,6 +106,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.File
 import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.SoundWave
 import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassStyle
@@ -138,9 +146,6 @@ import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 private sealed interface TieTieRoute : NavKey {
     @Serializable
     data object Main : TieTieRoute
-
-    @Serializable
-    data object Audio : TieTieRoute
 
     @Serializable
     data object About : TieTieRoute
@@ -202,6 +207,7 @@ fun TieTieApp(
         val menuAnchor = rememberGlassPopupAnchor()
         var showSettingsMenu by remember { mutableStateOf(false) }
         var showCustomChunkDialog by remember { mutableStateOf(false) }
+        var transferMode by remember { mutableStateOf(TransferMode.NFC) }
 
         // 根 Scaffold 只负责承载对话框（GlassDialog 会提升到根宿主），
         // 页面内容在 layerBackdrop 内；菜单放在 layerBackdrop 之外，
@@ -230,6 +236,8 @@ fun TieTieApp(
                         isDark = isDark,
                         glassStyle = glassStyle,
                         pageBackdrop = pageBackdrop,
+                        transferMode = transferMode,
+                        onTransferModeChange = { transferMode = it },
                         onOutboxTextChange = onOutboxTextChange,
                         onModeSelected = onModeSelected,
                         onTapAction = onTapAction,
@@ -243,31 +251,10 @@ fun TieTieApp(
                         onOpenNfcSettings = onOpenNfcSettings,
                         onShowNfcHelp = onShowNfcHelp,
                         onDismissNfcHelp = onDismissNfcHelp,
+                        onAudioRoleChange = onAudioRoleChange,
+                        onAudioToggle = onAudioToggle,
                         menuAnchor = menuAnchor,
                         onToggleSettingsMenu = { showSettingsMenu = !showSettingsMenu },
-                    )
-                }
-                entry<TieTieRoute.Audio> {
-                    AudioScreen(
-                        state = state,
-                        isDark = isDark,
-                        glassStyle = glassStyle,
-                        pageBackdrop = pageBackdrop,
-                        onOutboxTextChange = onOutboxTextChange,
-                        onModeSelected = onModeSelected,
-                        onPickFile = onPickFile,
-                        onClearOutgoingFile = onClearOutgoingFile,
-                        onRestartOutgoingFile = onRestartOutgoingFile,
-                        onClearHistory = onClearHistory,
-                        onOpenFile = onOpenFile,
-                        onShareFile = onShareFile,
-                        onCopyText = onCopyText,
-                        onRoleChange = onAudioRoleChange,
-                        onToggle = onAudioToggle,
-                        onClose = {
-                            if (state.audio.running) onAudioToggle()
-                            backStack.removeLastOrNull()
-                        },
                     )
                 }
                 entry<TieTieRoute.About> {
@@ -313,77 +300,75 @@ fun TieTieApp(
                         tint = colors.onSurface,
                     )
                 },
-                entries = listOf(
-                    DropdownEntry(
-                        items = listOf(
-                            DropdownItem(
-                                text = "单次传输大小",
-                                summary = "${state.chunkKb} KB / 次",
-                                children = chunkPresets.map { kb ->
+                entries = buildList {
+                    if (transferMode == TransferMode.NFC) {
+                        add(
+                            DropdownEntry(
+                                items = listOf(
                                     DropdownItem(
-                                        text = "$kb KB",
-                                        selected = state.chunkKb == kb,
-                                        onClick = { onChunkKbChange(kb) },
-                                    )
-                                } + listOf(
-                                    DropdownItem(
-                                        text = "自定义…",
-                                        selected = !isPreset,
-                                        onClick = { showCustomChunkDialog = true },
+                                        text = "单次传输大小",
+                                        summary = "${state.chunkKb} KB / 次",
+                                        children = chunkPresets.map { kb ->
+                                            DropdownItem(
+                                                text = "$kb KB",
+                                                selected = state.chunkKb == kb,
+                                                onClick = { onChunkKbChange(kb) },
+                                            )
+                                        } + listOf(
+                                            DropdownItem(
+                                                text = "自定义…",
+                                                selected = !isPreset,
+                                                onClick = { showCustomChunkDialog = true },
+                                            ),
+                                        ),
                                     ),
                                 ),
                             ),
-                        ),
-                    ),
-                    DropdownEntry(
-                        items = listOf(
-                            DropdownItem(
-                                text = "Monet 颜色",
-                                summary = if (monetSupported) "跟随系统壁纸取色" else "需要 Android 12",
-                                enabled = monetSupported,
-                                selected = monetSupported && state.monet,
-                                onClick = if (monetSupported) {
-                                    { onMonetChange(!state.monet) }
-                                } else {
-                                    null
-                                },
+                        )
+                    }
+                    add(
+                        DropdownEntry(
+                            items = listOf(
+                                DropdownItem(
+                                    text = "Monet 颜色",
+                                    summary = if (monetSupported) "跟随系统壁纸取色" else "需要 Android 12",
+                                    enabled = monetSupported,
+                                    selected = monetSupported && state.monet,
+                                    onClick = if (monetSupported) {
+                                        { onMonetChange(!state.monet) }
+                                    } else {
+                                        null
+                                    },
+                                ),
                             ),
                         ),
-                    ),
-                    DropdownEntry(
-                        items = listOf(
-                            DropdownItem(
-                                text = "自动检查更新",
-                                selected = state.autoUpdate,
-                                onClick = { onAutoUpdateChange(!state.autoUpdate) },
+                    )
+                    add(
+                        DropdownEntry(
+                            items = listOf(
+                                DropdownItem(
+                                    text = "自动检查更新",
+                                    selected = state.autoUpdate,
+                                    onClick = { onAutoUpdateChange(!state.autoUpdate) },
+                                ),
                             ),
                         ),
-                    ),
-                    DropdownEntry(
-                        items = listOf(
-                            DropdownItem(
-                                text = "声波传输",
-                                summary = "扬声器播放，麦克风接收",
-                                onClick = {
-                                    showSettingsMenu = false
-                                    backStack.add(TieTieRoute.Audio)
-                                },
+                    )
+                    add(
+                        DropdownEntry(
+                            items = listOf(
+                                DropdownItem(
+                                    text = "关于",
+                                    summary = "v${BuildConfig.VERSION_NAME}",
+                                    onClick = {
+                                        showSettingsMenu = false
+                                        backStack.add(TieTieRoute.About)
+                                    },
+                                ),
                             ),
                         ),
-                    ),
-                    DropdownEntry(
-                        items = listOf(
-                            DropdownItem(
-                                text = "关于",
-                                summary = "v${BuildConfig.VERSION_NAME}",
-                                onClick = {
-                                    showSettingsMenu = false
-                                    backStack.add(TieTieRoute.About)
-                                },
-                            ),
-                        ),
-                    ),
-                ),
+                    )
+                },
                 backdrop = pageBackdrop,
             )
 
@@ -411,12 +396,35 @@ fun TieTieApp(
     }
 }
 
+private enum class TransferMode { NFC, AUDIO }
+
+private val NfcNavIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "Nfc",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        addPath(
+            pathData = addPathNodes(
+                "M20,2H4C2.9,2 2,2.9 2,4v18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V4c0,-1.1 " +
+                    "-0.9,-2 -2,-2zM20,20H4V4h16v16zM18,6h-5c-1.1,0 -2,0.9 -2,2v2.28c-0.6,0.35 " +
+                    "-1,0.98 -1,1.72 0,1.1 0.9,2 2,2s2,-0.9 2,-2c0,-0.74 -0.4,-1.37 -1,-1.72V8h3v8H8V8h2V6H6v12h12V6z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+    }.build()
+}
+
 @Composable
 private fun TieTieMainScreen(
     state: TieTieUiState,
     isDark: Boolean,
     glassStyle: GlassStyle,
     pageBackdrop: Backdrop?,
+    transferMode: TransferMode,
+    onTransferModeChange: (TransferMode) -> Unit,
     onOutboxTextChange: (String) -> Unit,
     onModeSelected: (OutboxMode) -> Unit,
     onTapAction: () -> Unit,
@@ -430,6 +438,8 @@ private fun TieTieMainScreen(
     onOpenNfcSettings: () -> Unit,
     onShowNfcHelp: () -> Unit,
     onDismissNfcHelp: () -> Unit,
+    onAudioRoleChange: (AudioRole) -> Unit,
+    onAudioToggle: () -> Unit,
     menuAnchor: GlassPopupAnchor,
     onToggleSettingsMenu: () -> Unit,
 ) {
@@ -438,8 +448,14 @@ private fun TieTieMainScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val textListState = rememberLazyListState()
     val fileListState = rememberLazyListState()
-    val pagerState = rememberPagerState(
+    val audioSendListState = rememberLazyListState()
+    val audioReceiveListState = rememberLazyListState()
+    val nfcPagerState = rememberPagerState(
         initialPage = if (state.outboxMode == OutboxMode.FILE) 1 else 0,
+        pageCount = { 2 },
+    )
+    val audioPagerState = rememberPagerState(
+        initialPage = if (state.audio.role == AudioRole.RECEIVE) 1 else 0,
         pageCount = { 2 },
     )
     val scope = rememberCoroutineScope()
@@ -449,20 +465,54 @@ private fun TieTieMainScreen(
     var showClearDialog by remember { mutableStateOf(false) }
     val outboxText = state.outboxText
     val outboxBytes = remember(outboxText) { Utf8.byteLength(outboxText) }
+    val audio = state.audio
+    val canSendAudio = when (state.outboxMode) {
+        OutboxMode.TEXT -> outboxBytes > 0
+        OutboxMode.FILE -> state.outgoingFile != null && !state.outgoingFile.completed
+    }
 
-    val canScrollBackward by remember(pagerState, textListState, fileListState, scrollBehavior) {
+    val activePager = if (transferMode == TransferMode.NFC) nfcPagerState else audioPagerState
+    val canScrollBackward by remember(
+        transferMode,
+        nfcPagerState,
+        audioPagerState,
+        textListState,
+        fileListState,
+        audioSendListState,
+        audioReceiveListState,
+        scrollBehavior,
+    ) {
         derivedStateOf {
-            val active = if (pagerState.currentPage == 0) textListState else fileListState
+            val active = when {
+                transferMode == TransferMode.NFC && nfcPagerState.currentPage == 0 -> textListState
+                transferMode == TransferMode.NFC -> fileListState
+                audioPagerState.currentPage == 0 -> audioSendListState
+                else -> audioReceiveListState
+            }
             active.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f
         }
     }
 
     // 滑动停稳后才把当前页写回 Store，避免拖动中途频繁落盘。
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }.collect { page ->
+    LaunchedEffect(nfcPagerState) {
+        snapshotFlow { nfcPagerState.settledPage }.collect { page ->
             onModeSelected(if (page == 1) OutboxMode.FILE else OutboxMode.TEXT)
             if (page == 1) focusManager.clearFocus()
         }
+    }
+    LaunchedEffect(audioPagerState) {
+        snapshotFlow { audioPagerState.settledPage }.collect { page ->
+            val role = if (page == 1) AudioRole.RECEIVE else AudioRole.SEND
+            if (role != state.audio.role) onAudioRoleChange(role)
+            if (page == 1) focusManager.clearFocus()
+        }
+    }
+
+    // 音频模式下按返回键先回到 NFC 模式，而不是直接退出。
+    BackHandler(enabled = transferMode == TransferMode.AUDIO) {
+        if (audio.running) onAudioToggle()
+        focusManager.clearFocus()
+        onTransferModeChange(TransferMode.NFC)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -472,9 +522,9 @@ private fun TieTieMainScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             GlassTopAppBar(
-                title = "贴贴",
+                title = if (transferMode == TransferMode.NFC) "贴贴" else "声波传输",
                 isContentScrolled = canScrollBackward,
-                expandable = true,
+                expandable = transferMode == TransferMode.NFC,
                 progressiveBlur = true,
                 backdrop = contentBackdrop,
                 scrollBehavior = scrollBehavior,
@@ -502,12 +552,22 @@ private fun TieTieMainScreen(
                     }
                 },
                 bottomContent = {
-                    val tabs = listOf("文字", "文件")
+                    val tabs = if (transferMode == TransferMode.NFC) {
+                        listOf("文字", "文件")
+                    } else {
+                        listOf("发送", "接收")
+                    }
                     val onSelectTab: (Int) -> Unit = { index ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        if (index == 1) focusManager.clearFocus()
-                        scope.launch { pagerState.animateScrollToPage(index) }
-                        onModeSelected(if (index == 1) OutboxMode.FILE else OutboxMode.TEXT)
+                        if (transferMode == TransferMode.NFC) {
+                            if (index == 1) focusManager.clearFocus()
+                            scope.launch { nfcPagerState.animateScrollToPage(index) }
+                            onModeSelected(if (index == 1) OutboxMode.FILE else OutboxMode.TEXT)
+                        } else if (!audio.running) {
+                            if (index == 1) focusManager.clearFocus()
+                            scope.launch { audioPagerState.animateScrollToPage(index) }
+                            onAudioRoleChange(if (index == 1) AudioRole.RECEIVE else AudioRole.SEND)
+                        }
                     }
                     val tabModifier = Modifier
                         .padding(horizontal = 24.dp)
@@ -515,7 +575,7 @@ private fun TieTieMainScreen(
                     if (contentBackdrop != null) {
                         GlassSegmentedTabRow(
                             tabs = tabs,
-                            selectedIndex = pagerState.currentPage,
+                            selectedIndex = activePager.currentPage,
                             onSelect = onSelectTab,
                             backdrop = contentBackdrop,
                             style = glassStyle,
@@ -525,7 +585,7 @@ private fun TieTieMainScreen(
                         // Android 13 以下没有玻璃材质，退回 Miuix 基础分段标签。
                         TabRow(
                             tabs = tabs,
-                            selectedTabIndex = pagerState.currentPage,
+                            selectedTabIndex = activePager.currentPage,
                             onTabSelected = onSelectTab,
                             modifier = tabModifier,
                         )
@@ -534,14 +594,44 @@ private fun TieTieMainScreen(
             )
         },
         bottomBar = {
-            TapActionBar(
-                scanning = state.scanning,
-                exchanging = state.exchanging,
-                enabled = state.hasNfc,
-                style = glassStyle,
-                backdrop = contentBackdrop,
-                onTap = onTapAction,
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (transferMode == TransferMode.NFC) {
+                    TapActionBar(
+                        scanning = state.scanning,
+                        exchanging = state.exchanging,
+                        enabled = state.hasNfc,
+                        style = glassStyle,
+                        backdrop = contentBackdrop,
+                        onTap = onTapAction,
+                    )
+                } else {
+                    AudioActionBar(
+                        role = audio.role,
+                        running = audio.running,
+                        enabled = if (audio.role == AudioRole.RECEIVE) true else audio.running || canSendAudio,
+                        style = glassStyle,
+                        backdrop = contentBackdrop,
+                        onToggle = onAudioToggle,
+                    )
+                }
+                TransferModeBar(
+                    mode = transferMode,
+                    backdrop = contentBackdrop,
+                    style = glassStyle,
+                    onSelect = { target ->
+                        if (target != transferMode) {
+                            if (audio.running) onAudioToggle()
+                            focusManager.clearFocus()
+                            onTransferModeChange(target)
+                        }
+                    },
+                )
+            }
         },
     ) { innerPadding ->
         ClearHistoryDialog(
@@ -570,36 +660,128 @@ private fun TieTieMainScreen(
                 .layerBackdropIfAvailable(contentBackdrop),
         ) {
             TieTieBackground(isDark = isDark)
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                val mode = if (page == 1) OutboxMode.FILE else OutboxMode.TEXT
-                TiePage(
-                    mode = mode,
-                    state = state,
-                    listState = if (page == 0) textListState else fileListState,
-                    scrollBehavior = scrollBehavior,
-                    innerPadding = innerPadding,
-                    outboxText = outboxText,
-                    outboxBytes = outboxBytes,
-                    onTextChange = { raw ->
-                        onOutboxTextChange(Utf8.truncate(raw, Store.MAX_TEXT_BYTES))
-                    },
-                    onPickFile = onPickFile,
-                    onClearOutgoingFile = onClearOutgoingFile,
-                    onRestartOutgoingFile = onRestartOutgoingFile,
-                    onShowClearDialog = { showClearDialog = true },
-                    onOpenFile = onOpenFile,
-                    onShareFile = onShareFile,
-                    onCopyText = onCopyText,
-                    onOpenNfcSettings = onOpenNfcSettings,
-                    onShowNfcHelp = onShowNfcHelp,
-                )
+            if (transferMode == TransferMode.NFC) {
+                HorizontalPager(
+                    state = nfcPagerState,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    val mode = if (page == 1) OutboxMode.FILE else OutboxMode.TEXT
+                    TiePage(
+                        mode = mode,
+                        state = state,
+                        listState = if (page == 0) textListState else fileListState,
+                        scrollBehavior = scrollBehavior,
+                        innerPadding = innerPadding,
+                        outboxText = outboxText,
+                        outboxBytes = outboxBytes,
+                        onTextChange = { raw ->
+                            onOutboxTextChange(Utf8.truncate(raw, Store.MAX_TEXT_BYTES))
+                        },
+                        onPickFile = onPickFile,
+                        onClearOutgoingFile = onClearOutgoingFile,
+                        onRestartOutgoingFile = onRestartOutgoingFile,
+                        onShowClearDialog = { showClearDialog = true },
+                        onOpenFile = onOpenFile,
+                        onShareFile = onShareFile,
+                        onCopyText = onCopyText,
+                        onOpenNfcSettings = onOpenNfcSettings,
+                        onShowNfcHelp = onShowNfcHelp,
+                    )
+                }
+            } else {
+                HorizontalPager(
+                    state = audioPagerState,
+                    userScrollEnabled = !audio.running,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    if (page == 0) {
+                        AudioSendPage(
+                            state = state,
+                            listState = audioSendListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            outboxBytes = outboxBytes,
+                            backdrop = contentBackdrop,
+                            glassStyle = glassStyle,
+                            onOutboxTextChange = onOutboxTextChange,
+                            onModeSelected = onModeSelected,
+                            onPickFile = onPickFile,
+                            onClearOutgoingFile = onClearOutgoingFile,
+                            onRestartOutgoingFile = onRestartOutgoingFile,
+                        )
+                    } else {
+                        AudioReceivePage(
+                            state = state,
+                            listState = audioReceiveListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            onShowClearDialog = { showClearDialog = true },
+                            onOpenFile = onOpenFile,
+                            onShareFile = onShareFile,
+                            onCopyText = onCopyText,
+                        )
+                    }
+                }
             }
         }
     }
 
+    }
+}
+
+@Composable
+private fun TransferModeBar(
+    mode: TransferMode,
+    backdrop: Backdrop?,
+    style: GlassStyle,
+    onSelect: (TransferMode) -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val selected = if (mode == TransferMode.AUDIO) 1 else 0
+    val onSelectIndex: (Int) -> Unit = { index ->
+        val target = if (index == 1) TransferMode.AUDIO else TransferMode.NFC
+        if (target != mode) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onSelect(target)
+        }
+    }
+    if (backdrop != null) {
+        GlassNavigationBar(
+            items = listOf(
+                GlassNavigationItem(
+                    icon = NfcNavIcon,
+                    label = "NFC",
+                    contentDescription = "NFC 传输",
+                ),
+                GlassNavigationItem(
+                    icon = MiuixIcons.Symbol.SoundWave.toImageVector(),
+                    label = "音频",
+                    contentDescription = "音频传输",
+                ),
+            ),
+            selectedIndex = selected,
+            onSelect = onSelectIndex,
+            backdrop = backdrop,
+            style = style,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+        )
+    } else {
+        NavigationBar(modifier = Modifier.fillMaxWidth()) {
+            NavigationBarItem(
+                selected = selected == 0,
+                onClick = { onSelectIndex(0) },
+                icon = NfcNavIcon,
+                label = "NFC",
+            )
+            NavigationBarItem(
+                selected = selected == 1,
+                onClick = { onSelectIndex(1) },
+                icon = MiuixIcons.Symbol.SoundWave.toImageVector(),
+                label = "音频",
+            )
+        }
     }
 }
 
@@ -1271,9 +1453,7 @@ private fun TapActionBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding()
-            .padding(top = 6.dp, bottom = 14.dp),
+            .padding(top = 6.dp, bottom = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
