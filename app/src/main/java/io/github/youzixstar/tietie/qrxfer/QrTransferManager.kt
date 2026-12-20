@@ -13,6 +13,7 @@ import io.github.youzixstar.tietie.Store
 import java.io.ByteArrayOutputStream
 import java.nio.charset.CodingErrorAction
 import java.security.SecureRandom
+import java.util.Locale
 
 /** One prepared sending session: encodes the fountain stream into QR images. */
 class QrSendSession internal constructor(
@@ -82,6 +83,9 @@ class QrTransferManager(
     private var receiveDecoder: LTDecoder? = null
     private var finalizing = false
     private var lastProgressAt = 0L
+    private var receiveStartedAt = 0L
+    private var sendStartedAt = 0L
+    private var ticker: Thread? = null
 
     @Volatile
     private var stopRequested = false
@@ -108,6 +112,16 @@ class QrTransferManager(
                 payloadBytes = 0,
                 frameCount = 0,
                 qrVersion = 0,
+                elapsedMs = 0L,
+                captureFps = 0,
+                decodeFps = 0,
+                goodputKbPerSec = 0f,
+                framesNew = 0,
+                framesDup = 0,
+                blocksSolved = 0,
+                blocksTotal = 0,
+                blockLen = 0,
+                sentFrames = 0,
             )
             emit(state)
         }
@@ -156,6 +170,8 @@ class QrTransferManager(
             receiveDecoder = null
             finalizing = false
             lastProgressAt = 0L
+            receiveStartedAt = 0L
+            sendStartedAt = 0L
             state = state.copy(
                 running = true,
                 statusText = if (role == QrRole.SEND) "正在打包…" else "打开相机…",
@@ -166,9 +182,20 @@ class QrTransferManager(
                 payloadBytes = 0,
                 frameCount = 0,
                 qrVersion = 0,
+                elapsedMs = 0L,
+                captureFps = 0,
+                decodeFps = 0,
+                goodputKbPerSec = 0f,
+                framesNew = 0,
+                framesDup = 0,
+                blocksSolved = 0,
+                blocksTotal = 0,
+                blockLen = 0,
+                sentFrames = 0,
             )
             emit(state)
         }
+        startTicker(gen)
         Logs.i(TAG, "start role=$role gen=$gen fps=$fps frameBytes=$frameBytes")
         if (role == QrRole.SEND) {
             worker = Thread({ runSendPrepare(gen, fps, frameBytes) }, "tietie-qr-send").also {
@@ -187,6 +214,8 @@ class QrTransferManager(
             receiveDecoder = null
             receiveIdentity = null
             finalizing = false
+            receiveStartedAt = 0L
+            sendStartedAt = 0L
             wasRunning = state.running
             if (wasRunning) {
                 state = state.copy(
@@ -195,6 +224,16 @@ class QrTransferManager(
                     statusTone = StatusTone.NEUTRAL,
                     progress = 0f,
                     progressText = "",
+                    elapsedMs = 0L,
+                    captureFps = 0,
+                    decodeFps = 0,
+                    goodputKbPerSec = 0f,
+                    framesNew = 0,
+                    framesDup = 0,
+                    blocksSolved = 0,
+                    blocksTotal = 0,
+                    blockLen = 0,
+                    sentFrames = 0,
                 )
                 emit(state)
             }
@@ -215,12 +254,22 @@ class QrTransferManager(
     private fun finish(gen: Int, text: String, tone: StatusTone, success: Boolean) {
         synchronized(lock) {
             if (gen != generation) return
-            state = state.copy(
+            val stats = state.withReceiverStats(receiveDecoder, SystemClock.elapsedRealtime())
+            state = stats.copy(
                 running = false,
                 statusText = text,
                 statusTone = tone,
                 progress = if (success) 1f else 0f,
-                progressText = "",
+                progressText = if (success) {
+                    String.format(
+                        Locale.US,
+                        "%.1f s · %.1f KB/s",
+                        stats.elapsedMs / 1000.0,
+                        stats.goodputKbPerSec,
+                    )
+                } else {
+                    ""
+                },
             )
             finalizing = false
             receiveDecoder = null
@@ -246,6 +295,7 @@ class QrTransferManager(
             synchronized(lock) {
                 if (gen != generation) return
                 sendSession = session
+                sendStartedAt = SystemClock.elapsedRealtime()
                 state = state.copy(
                     statusText = if (name.isNotEmpty()) "正在发送 $name" else "正在发送",
                     statusTone = StatusTone.ACCENT,
@@ -255,6 +305,10 @@ class QrTransferManager(
                     qrVersion = version,
                     fps = fps,
                     frameBytes = frameBytes,
+                    blockLen = session.blockLen,
+                    blocksTotal = session.k,
+                    sentFrames = 0,
+                    elapsedMs = 0L,
                 )
                 emit(state)
             }
@@ -375,11 +429,21 @@ class QrTransferManager(
                 )
                 receiveDecoder = decoder
                 lastProgressAt = 0L
+                receiveStartedAt = SystemClock.elapsedRealtime()
                 state = state.copy(
                     statusText = "正在接收",
                     statusTone = StatusTone.ACCENT,
                     progress = 0f,
                     progressText = "",
+                    payloadBytes = header.totalLen.toInt(),
+                    blockLen = header.blockLen,
+                    blocksTotal = header.k,
+                    blocksSolved = 0,
+                    framesNew = 0,
+                    framesDup = 0,
+                    elapsedMs = 0L,
+                    goodputKbPerSec = 0f,
+                    decodeFps = 0,
                 )
                 emit(state)
             } else {
@@ -390,24 +454,26 @@ class QrTransferManager(
                 }
             }
             decoder.addFrame(header.seq, block)
+            val now = SystemClock.elapsedRealtime()
             if (decoder.isComplete) {
                 finalizing = true
                 complete = true
-                state = state.copy(
+                state = state.withReceiverStats(decoder, now).copy(
                     statusText = "正在还原…",
                     progress = 0.99f,
                     progressText = "100%",
                 )
                 emit(state)
             } else {
-                val now = SystemClock.elapsedRealtime()
                 if (now - lastProgressAt >= 100L) {
                     lastProgressAt = now
                     val fraction = progressFraction(decoder)
                     val percent = (fraction * 100).toInt()
-                    state = state.copy(
+                    val stats = state.withReceiverStats(decoder, now)
+                    val rate = String.format(Locale.US, "%.1f KB/s", stats.goodputKbPerSec)
+                    state = stats.copy(
                         progress = fraction,
-                        progressText = "$percent% · ${decoder.solvedCount}/${decoder.k} 块",
+                        progressText = "$percent% · ${decoder.solvedCount}/${decoder.k} 块 · $rate",
                     )
                     emit(state)
                 }
@@ -463,6 +529,82 @@ class QrTransferManager(
             if (cancelled(gen)) return
             Logs.w(TAG, "finalize failed: ${e.message}")
             finish(gen, e.message ?: "还原失败", StatusTone.DANGER, success = false)
+        }
+    }
+
+    /** Camera analyzer reports its sliding-window capture/decode rates. */
+    fun onDecoderStats(captureFps: Int, decodeFps: Int) {
+        synchronized(lock) {
+            if (!state.running || state.role != QrRole.RECEIVE) return
+            if (state.captureFps == captureFps && state.decodeFps == decodeFps) return
+            state = state.copy(captureFps = captureFps, decodeFps = decodeFps)
+            emit(state)
+        }
+    }
+
+    /** Sender UI reports how many frames it has displayed so far. */
+    fun onSentFrames(frames: Int) {
+        synchronized(lock) {
+            if (!state.running || state.role != QrRole.SEND || sendSession == null) return
+            if (state.sentFrames == frames) return
+            state = state.copy(sentFrames = frames)
+            emit(state)
+        }
+    }
+
+    private fun QrUiState.withReceiverStats(decoder: LTDecoder?, now: Long): QrUiState {
+        val elapsed = if (receiveStartedAt > 0L) (now - receiveStartedAt).coerceAtLeast(0L) else 0L
+        val d = decoder
+        val goodput = if (d != null && elapsed > 0L) {
+            val effective = (d.framesNew - d.framesRedundant).coerceAtLeast(0)
+            val overhead = if (d.k <= 1) 1.0 else 1.02
+            (effective.toDouble() * d.blockLen / overhead / 1024.0 / maxOf(0.1, elapsed / 1000.0))
+                .toFloat()
+        } else {
+            0f
+        }
+        return copy(
+            elapsedMs = elapsed,
+            goodputKbPerSec = goodput,
+            framesNew = d?.framesNew ?: framesNew,
+            framesDup = d?.framesDup ?: framesDup,
+            blocksSolved = d?.solvedCount ?: blocksSolved,
+            blocksTotal = d?.k ?: blocksTotal,
+            blockLen = d?.blockLen ?: blockLen,
+        )
+    }
+
+    private fun startTicker(gen: Int) {
+        ticker?.interrupt()
+        ticker = Thread({
+            while (!cancelled(gen)) {
+                try {
+                    Thread.sleep(500L)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+                if (cancelled(gen)) return@Thread
+                synchronized(lock) {
+                    if (gen != generation || !state.running) return@Thread
+                    val now = SystemClock.elapsedRealtime()
+                    val updated = if (state.role == QrRole.RECEIVE) {
+                        if (receiveStartedAt > 0L) state.withReceiverStats(receiveDecoder, now) else null
+                    } else {
+                        if (sendStartedAt > 0L) {
+                            state.copy(elapsedMs = (now - sendStartedAt).coerceAtLeast(0L))
+                        } else {
+                            null
+                        }
+                    }
+                    if (updated != null && updated != state) {
+                        state = updated
+                        emit(state)
+                    }
+                }
+            }
+        }, "tietie-qr-stats").also {
+            it.isDaemon = true
+            it.start()
         }
     }
 

@@ -94,6 +94,17 @@ data class QrUiState(
     val payloadBytes: Int = 0,
     val frameCount: Int = 0,
     val qrVersion: Int = 0,
+    /** Live transfer stats (sender: theoretical rate / sent frames; receiver: goodput / fps). */
+    val elapsedMs: Long = 0L,
+    val captureFps: Int = 0,
+    val decodeFps: Int = 0,
+    val goodputKbPerSec: Float = 0f,
+    val framesNew: Int = 0,
+    val framesDup: Int = 0,
+    val blocksSolved: Int = 0,
+    val blocksTotal: Int = 0,
+    val blockLen: Int = 0,
+    val sentFrames: Int = 0,
 )
 
 data class TieTieUiState(

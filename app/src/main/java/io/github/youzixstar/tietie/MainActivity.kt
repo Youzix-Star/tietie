@@ -191,6 +191,10 @@ class MainActivity : ComponentActivity() {
             onFpsChange = { fps -> qrManager.setFps(fps) },
             onFrameBytesChange = { bytes -> qrManager.setFrameBytes(bytes) },
             onQrBytes = { bytes -> qrManager.onFrameBytes(bytes) },
+            onDecoderStats = { captureFps, decodeFps ->
+                qrManager.onDecoderStats(captureFps, decodeFps)
+            },
+            onSentFrames = { frames -> qrManager.onSentFrames(frames) },
             sendSession = { qrManager.currentSendSession() },
         )
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)

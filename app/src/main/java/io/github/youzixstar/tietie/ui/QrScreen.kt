@@ -1,9 +1,15 @@
 package io.github.youzixstar.tietie.ui
 
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.drawable.BitmapDrawable
 import android.os.SystemClock
 import android.util.Size
+import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -88,6 +94,7 @@ import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import java.util.Locale
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -99,6 +106,8 @@ class QrActions(
     val onFpsChange: (Int) -> Unit,
     val onFrameBytesChange: (Int) -> Unit,
     val onQrBytes: (ByteArray) -> Unit,
+    val onDecoderStats: (captureFps: Int, decodeFps: Int) -> Unit,
+    val onSentFrames: (frames: Int) -> Unit,
     val sendSession: () -> QrSendSession?,
 )
 
@@ -185,6 +194,7 @@ internal fun QrSendPage(
                         QrFrameView(
                             session = session,
                             fps = qr.fps,
+                            onSentFrames = actions.onSentFrames,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(6.dp),
@@ -206,6 +216,11 @@ internal fun QrSendPage(
                         }
                     }
                 }
+            }
+        }
+        if (qr.running && qr.qrVersion > 0) {
+            item(key = "metrics") {
+                QrMetricsCard(qr)
             }
         }
         item(key = "outbox") {
@@ -275,6 +290,7 @@ internal fun QrReceivePage(
                     if (scanning) {
                         QrCameraPreview(
                             onBytes = actions.onQrBytes,
+                            onDecoderStats = actions.onDecoderStats,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -294,6 +310,11 @@ internal fun QrReceivePage(
                         }
                     }
                 }
+            }
+        }
+        if (qr.elapsedMs > 0L || qr.blocksTotal > 0) {
+            item(key = "metrics") {
+                QrMetricsCard(qr)
             }
         }
         item(key = "received-header") {
@@ -416,11 +437,13 @@ private fun QrStatusCard(qr: QrUiState) {
 private fun QrFrameView(
     session: QrSendSession,
     fps: Int,
+    onSentFrames: (Int) -> Unit,
     modifier: Modifier,
 ) {
     val holder = remember { arrayOfNulls<ImageView>(1) }
     LaunchedEffect(session, fps) {
         var seq = 0L
+        var lastReport = 0L
         val period = (1000L / fps.coerceAtLeast(1)).coerceAtLeast(16L)
         while (isActive) {
             val started = SystemClock.uptimeMillis()
@@ -430,6 +453,10 @@ private fun QrFrameView(
             if (view != null) {
                 view.setImageBitmap(bitmap)
                 (view.drawable as? BitmapDrawable)?.isFilterBitmap = false
+            }
+            if (started - lastReport >= 400L) {
+                lastReport = started
+                onSentFrames(seq.toInt())
             }
             val elapsed = SystemClock.uptimeMillis() - started
             if (elapsed < period) delay(period - elapsed)
@@ -454,6 +481,7 @@ private fun QrFrameView(
 @Composable
 private fun QrCameraPreview(
     onBytes: (ByteArray) -> Unit,
+    onDecoderStats: (captureFps: Int, decodeFps: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -464,12 +492,39 @@ private fun QrCameraPreview(
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
     }
+    val overlayView = remember { QrOverlayView(context) }
+    val container = remember {
+        FrameLayout(context).apply {
+            addView(
+                previewView,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            addView(
+                overlayView,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+    }
     DisposableEffect(lifecycleOwner) {
         var provider: ProcessCameraProvider? = null
         var executor: ExecutorService? = null
         var bound = false
         var disposed = false
-        val decoder = QrFrameDecoder(onBytes)
+        val decoder = QrFrameDecoder(
+            onDecoded = { bytes, bounds, frameWidth, frameHeight ->
+                if (bounds != null) {
+                    overlayView.post { overlayView.setLock(bounds, frameWidth, frameHeight) }
+                }
+                onBytes(bytes)
+            },
+            onStats = onDecoderStats,
+        )
         val future = ProcessCameraProvider.getInstance(context)
         val listener = Runnable {
             if (disposed) return@Runnable
@@ -515,14 +570,109 @@ private fun QrCameraPreview(
         onDispose {
             disposed = true
             runCatching { if (bound) provider?.unbindAll() }
+            overlayView.clearLock()
             decoder.close()
             executor?.shutdownNow()
         }
     }
     AndroidView(
-        factory = { previewView },
+        factory = { container },
         modifier = modifier,
     )
+}
+
+/** Corner brackets around the last decoded QR, fading out after a short loss. */
+private class QrOverlayView(context: Context) : View(context) {
+    private companion object {
+        const val FADE_MS = 700L
+        const val BRACKET_COLOR = 0xFF42E8FF.toInt()
+    }
+
+    private val density = resources.displayMetrics.density
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 7f * density
+        color = BRACKET_COLOR
+    }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 3f * density
+        color = BRACKET_COLOR
+    }
+
+    @Volatile
+    private var bounds: QrCodec.Bounds? = null
+
+    @Volatile
+    private var frameWidth = 0
+
+    @Volatile
+    private var frameHeight = 0
+
+    @Volatile
+    private var lastSeen = 0L
+
+    fun setLock(b: QrCodec.Bounds, fw: Int, fh: Int) {
+        bounds = b
+        frameWidth = fw
+        frameHeight = fh
+        lastSeen = SystemClock.uptimeMillis()
+        invalidate()
+    }
+
+    fun clearLock() {
+        bounds = null
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val b = bounds ?: return
+        val fw = frameWidth
+        val fh = frameHeight
+        if (fw <= 0 || fh <= 0 || width <= 0 || height <= 0) return
+        val age = SystemClock.uptimeMillis() - lastSeen
+        if (age > FADE_MS) {
+            bounds = null
+            return
+        }
+        val alpha = (1f - age.toFloat() / FADE_MS).coerceIn(0f, 1f)
+        // PreviewView uses FILL_CENTER, so scale to cover and center the crop.
+        val scale = maxOf(width.toFloat() / fw, height.toFloat() / fh)
+        val offX = (width - fw * scale) / 2f
+        val offY = (height - fh * scale) / 2f
+        val pad = 0.06f * maxOf(b.right - b.left, b.bottom - b.top) * scale
+        val left = offX + b.left * scale - pad
+        val top = offY + b.top * scale - pad
+        val right = offX + b.right * scale + pad
+        val bottom = offY + b.bottom * scale + pad
+        val w = right - left
+        val h = bottom - top
+        if (w <= 0f || h <= 0f) return
+        val len = 0.24f * minOf(w, h)
+        val path = Path().apply {
+            moveTo(left, top + len)
+            lineTo(left, top)
+            lineTo(left + len, top)
+            moveTo(right - len, top)
+            lineTo(right, top)
+            lineTo(right, top + len)
+            moveTo(right, bottom - len)
+            lineTo(right, bottom)
+            lineTo(right - len, bottom)
+            moveTo(left + len, bottom)
+            lineTo(left, bottom)
+            lineTo(left, bottom - len)
+        }
+        glowPaint.alpha = (120f * alpha).toInt().coerceIn(0, 255)
+        strokePaint.alpha = (255f * alpha).toInt().coerceIn(0, 255)
+        canvas.drawPath(path, glowPaint)
+        canvas.drawPath(path, strokePaint)
+        postInvalidateOnAnimation()
+    }
 }
 
 private class QrAnalyzer(private val decoder: QrFrameDecoder) : ImageAnalysis.Analyzer {
@@ -542,16 +692,28 @@ private class QrAnalyzer(private val decoder: QrFrameDecoder) : ImageAnalysis.An
  * pool, dropping frames when every worker is busy. QR streams are a fountain:
  * losing frames costs a little time, blocking the camera costs throughput.
  */
-private class QrFrameDecoder(private val onBytes: (ByteArray) -> Unit) {
+private class QrFrameDecoder(
+    private val onDecoded: (bytes: ByteArray, bounds: QrCodec.Bounds?, width: Int, height: Int) -> Unit,
+    private val onStats: (captureFps: Int, decodeFps: Int) -> Unit,
+) {
     private val workerCount = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 3)
     private val pool = Executors.newFixedThreadPool(workerCount) { runnable ->
         Thread(runnable, "tietie-qr-decode").apply { isDaemon = true }
     }
     private val active = AtomicInteger(0)
     private val buffers = ArrayBlockingQueue<ByteArray>(workerCount + 1)
+    private val captureCounter = AtomicInteger(0)
+    private val decodeCounter = AtomicInteger(0)
+    private val statsLock = Any()
+
+    @Volatile
+    private var statsAt = SystemClock.elapsedRealtime()
 
     @Volatile
     private var tracked: QrCodec.Bounds? = null
+
+    @Volatile
+    private var trackedAt = 0L
 
     fun offer(image: ImageProxy) {
         if (active.get() >= workerCount) return
@@ -566,11 +728,15 @@ private class QrFrameDecoder(private val onBytes: (ByteArray) -> Unit) {
             buffers.offer(buffer)
             return
         }
+        captureCounter.incrementAndGet()
+        publishStats()
         active.incrementAndGet()
         try {
             pool.execute {
                 try {
-                    val crop = expandBounds(tracked, width, height)
+                    val now = SystemClock.elapsedRealtime()
+                    val recent = tracked?.takeIf { now - trackedAt <= 1500L }
+                    val crop = expandBounds(recent, width, height)
                     var decoded = if (crop != null) {
                         QrCodec.decodeDetailed(buffer, width, height, crop, tryHarder = false)
                     } else {
@@ -580,9 +746,16 @@ private class QrFrameDecoder(private val onBytes: (ByteArray) -> Unit) {
                         decoded = QrCodec.decodeDetailed(buffer, width, height, null, tryHarder = true)
                     }
                     if (decoded != null) {
+                        decodeCounter.incrementAndGet()
+                        publishStats()
                         val bounds = decoded.bounds
-                        if (bounds != null) tracked = bounds
-                        onBytes(decoded.bytes)
+                        if (bounds != null) {
+                            tracked = bounds
+                            trackedAt = SystemClock.elapsedRealtime()
+                        }
+                        onDecoded(decoded.bytes, bounds, width, height)
+                    } else if (recent != null && SystemClock.elapsedRealtime() - trackedAt > 1500L) {
+                        tracked = null
                     }
                 } catch (_: Exception) {
                     // Keep the worker alive; the next frame will try again.
@@ -599,6 +772,24 @@ private class QrFrameDecoder(private val onBytes: (ByteArray) -> Unit) {
 
     fun close() {
         pool.shutdownNow()
+    }
+
+    /** Sliding ~500 ms window rates, so the UI shows live capture/decode fps. */
+    private fun publishStats() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - statsAt < 500L) return
+        synchronized(statsLock) {
+            val t = SystemClock.elapsedRealtime()
+            val elapsed = t - statsAt
+            if (elapsed < 500L) return
+            val captures = captureCounter.getAndSet(0)
+            val decodes = decodeCounter.getAndSet(0)
+            statsAt = t
+            onStats(
+                Math.round(captures * 1000f / elapsed),
+                Math.round(decodes * 1000f / elapsed),
+            )
+        }
     }
 
     private fun expandBounds(bounds: QrCodec.Bounds?, width: Int, height: Int): QrCodec.Bounds? {
@@ -635,6 +826,93 @@ private class QrFrameDecoder(private val onBytes: (ByteArray) -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QrMetricsCard(qr: QrUiState) {
+    val colors = MiuixTheme.colorScheme
+    val cells: List<Pair<String, String>> = if (qr.role == QrRole.SEND) {
+        val rate = qr.frameBytes * qr.fps / 1024f
+        listOf(
+            "速度" to String.format(Locale.US, "%.1f KB/s", rate),
+            "已发帧" to qr.sentFrames.toString(),
+            "帧率" to "${qr.fps} fps",
+            "每帧" to "${qr.frameBytes} B",
+            "源块数" to qr.blocksTotal.toString(),
+            "分块" to "${qr.blockLen} B",
+            "大小" to formatBytes(qr.payloadBytes),
+            "已用时间" to formatElapsed(qr.elapsedMs),
+        )
+    } else {
+        listOf(
+            "速度" to String.format(Locale.US, "%.1f KB/s", qr.goodputKbPerSec),
+            "捕获" to "${qr.captureFps} fps",
+            "解码" to "${qr.decodeFps} fps",
+            "已用时间" to formatElapsed(qr.elapsedMs),
+            "新帧 / 重复" to "${qr.framesNew} / ${qr.framesDup}",
+            "已解块" to "${qr.blocksSolved} / ${qr.blocksTotal}",
+            "分块" to "${qr.blockLen} B",
+            "大小" to formatBytes(qr.payloadBytes),
+        )
+    }
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Column {
+            Text(
+                text = "传输信息",
+                style = MiuixTheme.textStyles.subtitle,
+                color = colors.onSurface,
+            )
+            Spacer(Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                cells.chunked(2).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        row.forEach { (label, value) ->
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = label,
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = colors.onSurfaceSecondary,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = value,
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatBytes(bytes: Int): String = when {
+    bytes <= 0 -> "—"
+    bytes >= 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / 1048576f)
+    bytes >= 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024f)
+    else -> "$bytes B"
+}
+
+private fun formatElapsed(ms: Long): String {
+    if (ms <= 0L) return "0.0 s"
+    val seconds = ms / 1000.0
+    return if (seconds < 60.0) {
+        String.format(Locale.US, "%.1f s", seconds)
+    } else {
+        val total = ms / 1000
+        String.format(Locale.US, "%d:%02d", total / 60, total % 60)
     }
 }
 
