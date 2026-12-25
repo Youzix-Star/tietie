@@ -101,12 +101,10 @@ internal fun LanSendPage(
     onPickFile: () -> Unit,
     onClearOutgoingFile: () -> Unit,
     onRestartOutgoingFile: () -> Unit,
-    lan: LanUiState = state.lan,
-    cardTitle: String = "局域网",
-    devicesHint: String = "没有发现设备，确认对方已打开 LocalSend 或 NekoShare 的局域网",
 ) {
     val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
+    val lan = state.lan
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -122,14 +120,13 @@ internal fun LanSendPage(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "status") {
-            LanStatusCard(lan, cardTitle)
+            LanStatusCard(lan)
         }
         item(key = "devices") {
             LanDevicesCard(
                 lan = lan,
                 onSelect = actions.onSelectDevice,
                 onRefresh = actions.onRefresh,
-                emptyText = devicesHint,
             )
         }
         if (lan.running || lan.transferTotal > 0L) {
@@ -193,11 +190,9 @@ internal fun LanReceivePage(
     onOpenFile: (HistoryEntry) -> Unit,
     onShareFile: (HistoryEntry) -> Unit,
     onCopyText: (String) -> Unit,
-    lan: LanUiState = state.lan,
-    cardTitle: String = "局域网",
-    localHint: String = "对方打开 LocalSend 或 NekoShare 的「局域网 · 发送」，选择这台设备即可发过来。",
 ) {
     val colors = MiuixTheme.colorScheme
+    val lan = state.lan
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -213,10 +208,10 @@ internal fun LanReceivePage(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "status") {
-            LanStatusCard(lan, cardTitle)
+            LanStatusCard(lan)
         }
         item(key = "local") {
-            LanLocalCard(lan, hint = localHint)
+            LanLocalCard(lan)
         }
         if (lan.elapsedMs > 0L || lan.transferTotal > 0L) {
             item(key = "metrics") {
@@ -262,7 +257,7 @@ internal fun LanReceivePage(
 }
 
 @Composable
-private fun LanStatusCard(lan: LanUiState, title: String = "局域网") {
+private fun LanStatusCard(lan: LanUiState) {
     val colors = MiuixTheme.colorScheme
     val dotColor by animateColorAsState(
         targetValue = when (lan.statusTone) {
@@ -287,7 +282,7 @@ private fun LanStatusCard(lan: LanUiState, title: String = "局域网") {
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = title,
+                    text = "局域网",
                     style = MiuixTheme.textStyles.subtitle,
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
@@ -343,7 +338,6 @@ private fun LanDevicesCard(
     lan: LanUiState,
     onSelect: (String) -> Unit,
     onRefresh: () -> Unit,
-    emptyText: String = "没有发现设备，确认对方已打开 LocalSend 或 NekoShare 的局域网",
 ) {
     val colors = MiuixTheme.colorScheme
     val haptic = LocalHapticFeedback.current
@@ -372,7 +366,7 @@ private fun LanDevicesCard(
                     text = if (lan.discovering || lan.statusText == "正在准备…") {
                         "正在搜索附近设备…"
                     } else {
-                        emptyText
+                        "没有发现设备，确认对方已打开 LocalSend 或 NekoShare 的局域网"
                     },
                     style = MiuixTheme.textStyles.body2,
                     color = colors.onSurfaceSecondary,
@@ -444,7 +438,7 @@ private fun LanDevicesCard(
 }
 
 @Composable
-private fun LanLocalCard(lan: LanUiState, hint: String = "对方打开 LocalSend 或 NekoShare 的「局域网 · 发送」，选择这台设备即可发过来。") {
+private fun LanLocalCard(lan: LanUiState) {
     val colors = MiuixTheme.colorScheme
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
@@ -476,7 +470,7 @@ private fun LanLocalCard(lan: LanUiState, hint: String = "对方打开 LocalSend
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = hint,
+            text = "对方打开 LocalSend 或 NekoShare 的「局域网 · 发送」，选择这台设备即可发过来。",
             style = MiuixTheme.textStyles.body2,
             color = colors.onSurfaceSecondary,
         )
