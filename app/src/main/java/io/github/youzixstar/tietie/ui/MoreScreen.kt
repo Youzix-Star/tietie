@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import android.os.Build
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -29,6 +30,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 private val MoreCardRadius = 18.dp
+
+/**
+ * 组件展开转场在 Android 13 以下不稳定，低版本改用与「关于」页一致的普通入场动画。
+ */
+internal val supportsExpansionTransition: Boolean
+    get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
 private data class MoreMode(
     val title: String,
@@ -92,15 +99,19 @@ internal fun MorePage(
                         summary = item.summary,
                         icon = item.icon,
                         iconTint = colors.onSurface,
-                        sourceModifier = Modifier
-                            .fillMaxWidth()
-                            .navTransitionSource(
-                                route = TieTieRoute.Mode(item.mode.name),
-                                cornerRadius = MoreCardRadius,
-                                containerColor = colors.surfaceContainer,
-                                corners = corners,
-                                sourceKey = "more-mode-${item.mode.name}",
-                            ),
+                        sourceModifier = if (supportsExpansionTransition) {
+                            Modifier
+                                .fillMaxWidth()
+                                .navTransitionSource(
+                                    route = TieTieRoute.Mode(item.mode.name),
+                                    cornerRadius = MoreCardRadius,
+                                    containerColor = colors.surfaceContainer,
+                                    corners = corners,
+                                    sourceKey = "more-mode-${item.mode.name}",
+                                )
+                        } else {
+                            Modifier.fillMaxWidth()
+                        },
                         onClick = { onSelectMode(item.mode) },
                     )
                 }

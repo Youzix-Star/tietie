@@ -232,7 +232,12 @@ fun TieTieApp(
         var showCustomChunkDialog by remember { mutableStateOf(false) }
         val pageBackground = tieTiePageBackground(isDark = isDark, monet = state.monet)
         val modeExpansion = remember(pageBackground) {
-            NavTransitions.expansion(containerColor = pageBackground)
+            if (supportsExpansionTransition) {
+                NavTransitions.expansion(containerColor = pageBackground)
+            } else {
+                // 低版本系统不启用组件展开转场，与「关于」等页面一样使用普通入场动画
+                NavTransitions.MiuixDefault
+            }
         }
         val stopAllServices: () -> Unit = {
             if (state.audio.running) onAudioToggle()
