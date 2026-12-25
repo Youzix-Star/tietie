@@ -67,6 +67,9 @@ import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.NavKey
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
+import top.yukonga.miuix.kmp.nav.runtime.NavProgrammaticEasing
+import top.yukonga.miuix.kmp.nav.transition.NavMotion
+import top.yukonga.miuix.kmp.nav.transition.NavSettleSpec
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -299,8 +302,18 @@ class MainActivity : ComponentActivity() {
                 val rootStack = rememberNavBackStack<RootRoute>(
                     if (welcomeSeen) RootRoute.Home else RootRoute.Welcome,
                 )
-                // 与 Miuix 示例一致：展开的目标页 entry 指定 NavTransitions.Expansion，
+                // 与 Miuix 示例一致：展开的目标页 entry 指定官方 Expansion 转场（仅把播放时长放慢到 900ms），
                 // 源组件用 navTransitionSource 绑定目标路由，其余页面沿用 MiuixDefault。
+                val expansion = remember {
+                    NavTransitions.expansion(
+                        motion = NavMotion(
+                            programmatic = NavSettleSpec.Tween(
+                                durationMillis = 900,
+                                easing = NavProgrammaticEasing,
+                            ),
+                        ),
+                    )
+                }
                 val navEffects = remember(surfaceColor, cornerClipRadius) {
                     NavDisplayEffects(
                         enableCornerClip = true,
@@ -325,7 +338,8 @@ class MainActivity : ComponentActivity() {
                         val covered = rootStack.lastOrNull() != RootRoute.Welcome
                         LaunchedEffect(covered) {
                             if (covered) {
-                                delay(700)
+                                // 等 900ms 展开转场完全结束（留余量）再收起开场页绘制。
+                                delay(1100)
                                 dormant = true
                             }
                         }
@@ -348,7 +362,7 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
-                    entry<RootRoute.Home>(transition = NavTransitions.Expansion) {
+                    entry<RootRoute.Home>(transition = expansion) {
                         TieTieApp(
                             state = uiState,
                             onOutboxTextChange = { text ->

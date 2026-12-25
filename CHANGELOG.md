@@ -1,5 +1,9 @@
 # 📝 更新日志
 
+## v0.9.8 (2026-12-25)
+* 开场页展开转场放慢：改用 Miuix 官方 NavTransitions.expansion(motion = ...) 将播放时长从 500ms 放慢到 900ms，转场曲线仍用官方 NavProgrammaticEasing
+* 开场页收起绘制的时间顺延到转场结束后，避免放慢后背景提前消失
+
 ## v0.9.7 (2026-12-25)
 * 开场页进入主页的展开转场改为完全按 Miuix 官方示例接入：目标页 entry 指定 NavTransitions.Expansion，其余导航保持 MiuixDefault，源按钮用 navTransitionSource 绑定目标路由，不再自行拼装转场参数
 * 删除自研的系统圆角读取工具，改用 Miuix 官方 rememberNavSystemCornerRadius()（无圆角平台回退 32dp），展开逐渐变为完整连续圆角
