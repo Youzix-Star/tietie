@@ -25,12 +25,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -42,10 +42,12 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * Transfer-speed preview drawn as a candlestick (K-line) chart: each candle is
- * one second of KB/s (open / high / low / close). Up seconds are red and down
- * seconds green, following the domestic market convention. Tap or drag across
- * the chart to inspect a candle; release/tap elsewhere to keep browsing.
+ * Transfer-speed preview drawn in the style of a domestic stock app (同花顺):
+ * each candle is one second of KB/s (open / high / low / close). Up seconds are
+ * hollow red bars with a red border, down seconds solid green bars, flat
+ * seconds a grey cross. Bodies are crisp rectangles, wicks are thin butt-capped
+ * lines. Tap or drag across the chart to inspect a candle with a dashed
+ * crosshair.
  */
 @Composable
 internal fun SpeedCandleChart(
@@ -56,8 +58,8 @@ internal fun SpeedCandleChart(
 ) {
     val colors = MiuixTheme.colorScheme
     val dark = colors.surface.luminance() < 0.5f
-    val upColor = if (dark) Color(0xFFFF6B6E) else Color(0xFFE5484D)
-    val downColor = if (dark) Color(0xFF3DD68C) else Color(0xFF1F9D63)
+    val upColor = if (dark) Color(0xFFFF5A52) else Color(0xFFE53935)
+    val downColor = if (dark) Color(0xFF2ECC71) else Color(0xFF0E9F5C)
     val flatColor = colors.onSurfaceSecondary
 
     val visible = remember(candles) {
@@ -76,7 +78,7 @@ internal fun SpeedCandleChart(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceContainerHigh.copy(alpha = 0.55f))
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
@@ -103,7 +105,7 @@ internal fun SpeedCandleChart(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(72.dp)
                 .onSizeChanged { chartWidth = it.width },
         ) {
             if (visible.isEmpty()) {
@@ -144,8 +146,9 @@ internal fun SpeedCandleChart(
                     val h = size.height
                     val slots = maxOf(count, 6)
                     val slotW = w / slots
-                    val wickW = 1.5.dp.toPx()
-                    val bodyW = (slotW * 0.56f).coerceIn(2.dp.toPx(), 9.dp.toPx())
+                    val wickW = 1.dp.toPx()
+                    val borderW = 1.dp.toPx()
+                    val bodyW = (slotW * 0.58f).coerceIn(2.dp.toPx(), 8.dp.toPx())
                     val padY = 3.dp.toPx()
                     val drawableH = (h - padY * 2f).coerceAtLeast(1f)
 
@@ -162,24 +165,37 @@ internal fun SpeedCandleChart(
                     val span = (top - bottom).coerceAtLeast(0.001f)
                     fun yFor(v: Float): Float = padY + drawableH * (top - v) / span
 
-                    val gridColor = colors.onSurface.copy(alpha = 0.08f)
-                    val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
-                    for (line in 0..2) {
-                        val y = padY + drawableH * line / 2f
+                    val gridColor = colors.onSurface.copy(alpha = 0.07f)
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))
+                    for (line in 0..3) {
+                        val y = padY + drawableH * line / 3f
                         drawLine(
                             color = gridColor,
                             start = Offset(0f, y),
                             end = Offset(w, y),
                             strokeWidth = 1.dp.toPx(),
+                            pathEffect = if (line == 0 || line == 3) null else dash,
+                        )
+                    }
+                    // Session-like vertical grid every 6 candles.
+                    val columnStep = slotW * 6f
+                    var columnX = w - columnStep
+                    while (columnX > 1f) {
+                        drawLine(
+                            color = gridColor,
+                            start = Offset(columnX, padY),
+                            end = Offset(columnX, padY + drawableH),
+                            strokeWidth = 1.dp.toPx(),
                             pathEffect = dash,
                         )
+                        columnX -= columnStep
                     }
 
                     val last = visible.last()
                     val lastCloseY = yFor(last.close)
                     val lastTone = candleTone(last, upColor, downColor, flatColor)
                     drawLine(
-                        color = lastTone.copy(alpha = 0.32f),
+                        color = lastTone.copy(alpha = 0.38f),
                         start = Offset(0f, lastCloseY),
                         end = Offset(w, lastCloseY),
                         strokeWidth = 1.dp.toPx(),
@@ -194,49 +210,79 @@ internal fun SpeedCandleChart(
                         val yLow = yFor(candle.low)
                         val yOpen = yFor(candle.open)
                         val yClose = yFor(candle.close)
+                        val rawTop = minOf(yOpen, yClose)
+                        val rawBottom = maxOf(yOpen, yClose)
+                        val rawHeight = rawBottom - rawTop
+                        val bodyHeight = rawHeight.coerceAtLeast(minBodyH)
+                        val bodyTop = if (rawHeight < minBodyH) {
+                            (rawTop + rawBottom - bodyHeight) / 2f
+                        } else {
+                            rawTop
+                        }
+                        val bodyBottom = bodyTop + bodyHeight
+                        val left = x - bodyW / 2f
+                        val right = x + bodyW / 2f
+
                         if (inspecting && i == selected) {
                             drawLine(
-                                color = colors.onSurface.copy(alpha = 0.22f),
+                                color = colors.onSurface.copy(alpha = 0.30f),
                                 start = Offset(x, 0f),
                                 end = Offset(x, h),
                                 strokeWidth = 1.dp.toPx(),
+                                pathEffect = dash,
                             )
-                        }
-                        drawLine(
-                            color = tone,
-                            start = Offset(x, yHigh),
-                            end = Offset(x, yLow),
-                            strokeWidth = wickW,
-                            cap = StrokeCap.Round,
-                        )
-                        if (candle.isUp || candle.isDown) {
-                            val rawTop = minOf(yOpen, yClose)
-                            val rawBottom = maxOf(yOpen, yClose)
-                            val bodyH = (rawBottom - rawTop).coerceAtLeast(minBodyH)
-                            val bodyTop = if (rawBottom - rawTop < minBodyH) {
-                                (rawTop + rawBottom - bodyH) / 2f
-                            } else {
-                                rawTop
-                            }
-                            drawRoundRect(
-                                color = tone,
-                                topLeft = Offset(x - bodyW / 2f, bodyTop),
-                                size = Size(bodyW, bodyH),
-                                cornerRadius = CornerRadius(minOf(1.5.dp.toPx(), bodyW / 3f)),
-                            )
-                        } else {
-                            // Flat second (open == close): draw a doji bar.
-                            val barW = (bodyW * 0.8f).coerceAtLeast(3.dp.toPx())
                             drawLine(
-                                color = tone,
-                                start = Offset(x - barW / 2f, yClose),
-                                end = Offset(x + barW / 2f, yClose),
-                                strokeWidth = wickW,
-                                cap = StrokeCap.Round,
+                                color = colors.onSurface.copy(alpha = 0.22f),
+                                start = Offset(0f, yClose),
+                                end = Offset(w, yClose),
+                                strokeWidth = 1.dp.toPx(),
+                                pathEffect = dash,
                             )
                         }
-                        if (i == visible.lastIndex) {
-                            drawCircle(color = tone, radius = 2.5.dp.toPx(), center = Offset(x, yClose))
+
+                        when {
+                            candle.isUp -> {
+                                // Hollow red candle with a red border, the stock-app default for up bars.
+                                if (yHigh < bodyTop) {
+                                    drawLine(tone, Offset(x, yHigh), Offset(x, bodyTop), wickW, cap = StrokeCap.Butt)
+                                }
+                                if (bodyBottom < yLow) {
+                                    drawLine(tone, Offset(x, bodyBottom), Offset(x, yLow), wickW, cap = StrokeCap.Butt)
+                                }
+                                drawRect(
+                                    color = tone,
+                                    topLeft = Offset(left + borderW / 2f, bodyTop + borderW / 2f),
+                                    size = Size(
+                                        (bodyW - borderW).coerceAtLeast(0.5f),
+                                        (bodyHeight - borderW).coerceAtLeast(0.5f),
+                                    ),
+                                    style = Stroke(width = borderW),
+                                )
+                            }
+                            candle.isDown -> {
+                                // Solid green candle.
+                                if (yHigh < yLow) {
+                                    drawLine(tone, Offset(x, yHigh), Offset(x, yLow), wickW, cap = StrokeCap.Butt)
+                                }
+                                drawRect(
+                                    color = tone,
+                                    topLeft = Offset(left, bodyTop),
+                                    size = Size(bodyW, bodyHeight),
+                                )
+                            }
+                            else -> {
+                                // Flat second: grey doji line across the body width.
+                                if (yHigh < yLow) {
+                                    drawLine(tone, Offset(x, yHigh), Offset(x, yLow), wickW, cap = StrokeCap.Butt)
+                                }
+                                drawLine(
+                                    color = tone,
+                                    start = Offset(left, yClose),
+                                    end = Offset(right, yClose),
+                                    strokeWidth = borderW,
+                                    cap = StrokeCap.Butt,
+                                )
+                            }
                         }
                     }
                 }
