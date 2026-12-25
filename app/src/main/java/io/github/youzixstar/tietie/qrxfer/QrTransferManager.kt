@@ -8,6 +8,7 @@ import io.github.youzixstar.tietie.Logs
 import io.github.youzixstar.tietie.OutboxMode
 import io.github.youzixstar.tietie.QrRole
 import io.github.youzixstar.tietie.QrUiState
+import io.github.youzixstar.tietie.SpeedCandleRecorder
 import io.github.youzixstar.tietie.StatusTone
 import io.github.youzixstar.tietie.Store
 import java.io.ByteArrayOutputStream
@@ -72,6 +73,9 @@ class QrTransferManager(
 ) {
     private companion object {
         const val TAG = "QRXFER"
+
+        /** Minimum gap between two instantaneous-speed observations fed to the candle recorder. */
+        const val RATE_SAMPLE_MS = 200L
     }
 
     private val lock = Any()
@@ -86,6 +90,19 @@ class QrTransferManager(
     private var receiveStartedAt = 0L
     private var sendStartedAt = 0L
     private var ticker: Thread? = null
+    private val speedRecorder = SpeedCandleRecorder()
+    private var rateSampleAt = 0L
+    private var rateSampleEffective = 0
+    private var sentRateAt = 0L
+    private var sentRateFrames = 0
+
+    private fun resetSpeedLocked() {
+        speedRecorder.reset()
+        rateSampleAt = 0L
+        rateSampleEffective = 0
+        sentRateAt = 0L
+        sentRateFrames = 0
+    }
 
     @Volatile
     private var stopRequested = false
@@ -102,6 +119,7 @@ class QrTransferManager(
     fun setRole(role: QrRole) {
         synchronized(lock) {
             if (state.running || state.role == role) return
+            resetSpeedLocked()
             state = state.copy(
                 role = role,
                 statusText = "",
@@ -122,6 +140,7 @@ class QrTransferManager(
                 blocksTotal = 0,
                 blockLen = 0,
                 sentFrames = 0,
+                speedCandles = emptyList(),
             )
             emit(state)
         }
@@ -172,6 +191,7 @@ class QrTransferManager(
             lastProgressAt = 0L
             receiveStartedAt = 0L
             sendStartedAt = 0L
+            resetSpeedLocked()
             state = state.copy(
                 running = true,
                 statusText = if (role == QrRole.SEND) "正在打包…" else "打开相机…",
@@ -192,6 +212,7 @@ class QrTransferManager(
                 blocksTotal = 0,
                 blockLen = 0,
                 sentFrames = 0,
+                speedCandles = emptyList(),
             )
             emit(state)
         }
@@ -216,6 +237,7 @@ class QrTransferManager(
             finalizing = false
             receiveStartedAt = 0L
             sendStartedAt = 0L
+            resetSpeedLocked()
             wasRunning = state.running
             if (wasRunning) {
                 state = state.copy(
@@ -234,6 +256,7 @@ class QrTransferManager(
                     blocksTotal = 0,
                     blockLen = 0,
                     sentFrames = 0,
+                    speedCandles = emptyList(),
                 )
                 emit(state)
             }
@@ -430,6 +453,7 @@ class QrTransferManager(
                 receiveDecoder = decoder
                 lastProgressAt = 0L
                 receiveStartedAt = SystemClock.elapsedRealtime()
+                resetSpeedLocked()
                 state = state.copy(
                     statusText = "正在接收",
                     statusTone = StatusTone.ACCENT,
@@ -444,6 +468,7 @@ class QrTransferManager(
                     elapsedMs = 0L,
                     goodputKbPerSec = 0f,
                     decodeFps = 0,
+                    speedCandles = emptyList(),
                 )
                 emit(state)
             } else {
@@ -544,10 +569,25 @@ class QrTransferManager(
 
     /** Sender UI reports how many frames it has displayed so far. */
     fun onSentFrames(frames: Int) {
+        val now = SystemClock.elapsedRealtime()
         synchronized(lock) {
             if (!state.running || state.role != QrRole.SEND || sendSession == null) return
             if (state.sentFrames == frames) return
-            state = state.copy(sentFrames = frames)
+            var candles = speedRecorder.snapshot()
+            if (sentRateAt == 0L) {
+                sentRateAt = now
+                sentRateFrames = frames
+            } else {
+                val dt = now - sentRateAt
+                if (dt >= RATE_SAMPLE_MS) {
+                    val delta = (frames - sentRateFrames).coerceAtLeast(0)
+                    val rate = delta * state.frameBytes / 1024f / (dt / 1000f)
+                    sentRateAt = now
+                    sentRateFrames = frames
+                    candles = speedRecorder.sample(now, rate)
+                }
+            }
+            state = state.copy(sentFrames = frames, speedCandles = candles)
             emit(state)
         }
     }
@@ -555,13 +595,34 @@ class QrTransferManager(
     private fun QrUiState.withReceiverStats(decoder: LTDecoder?, now: Long): QrUiState {
         val elapsed = if (receiveStartedAt > 0L) (now - receiveStartedAt).coerceAtLeast(0L) else 0L
         val d = decoder
+        val effective = if (d != null) (d.framesNew - d.framesRedundant).coerceAtLeast(0) else 0
+        val overhead = if (d != null && d.k <= 1) 1.0 else 1.02
         val goodput = if (d != null && elapsed > 0L) {
-            val effective = (d.framesNew - d.framesRedundant).coerceAtLeast(0)
-            val overhead = if (d.k <= 1) 1.0 else 1.02
             (effective.toDouble() * d.blockLen / overhead / 1024.0 / maxOf(0.1, elapsed / 1000.0))
                 .toFloat()
         } else {
             0f
+        }
+        var candles = speedRecorder.snapshot()
+        if (d != null && elapsed > 0L) {
+            val dt = now - rateSampleAt
+            when {
+                rateSampleAt == 0L -> {
+                    rateSampleAt = now
+                    rateSampleEffective = effective
+                }
+                dt >= RATE_SAMPLE_MS -> {
+                    val delta = (effective - rateSampleEffective).coerceAtLeast(0)
+                    val instant = if (dt > 0L) {
+                        (delta.toDouble() * d.blockLen / overhead / 1024.0 / (dt / 1000.0)).toFloat()
+                    } else {
+                        0f
+                    }
+                    rateSampleAt = now
+                    rateSampleEffective = effective
+                    candles = speedRecorder.sample(now, instant)
+                }
+            }
         }
         return copy(
             elapsedMs = elapsed,
@@ -571,6 +632,7 @@ class QrTransferManager(
             blocksSolved = d?.solvedCount ?: blocksSolved,
             blocksTotal = d?.k ?: blocksTotal,
             blockLen = d?.blockLen ?: blockLen,
+            speedCandles = candles,
         )
     }
 

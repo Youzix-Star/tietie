@@ -105,6 +105,8 @@ data class QrUiState(
     val blocksTotal: Int = 0,
     val blockLen: Int = 0,
     val sentFrames: Int = 0,
+    /** Per-second OHLC speed history (KB/s) shown as a candlestick preview. */
+    val speedCandles: List<SpeedCandle> = emptyList(),
 )
 
 /** Which side of the local-network (LocalSend) transfer this phone plays. */
@@ -150,6 +152,8 @@ data class LanUiState(
     val pinError: Boolean = false,
     val filesDone: Int = 0,
     val filesTotal: Int = 0,
+    /** Per-second OHLC speed history (KB/s) shown as a candlestick preview. */
+    val speedCandles: List<SpeedCandle> = emptyList(),
 )
 
 data class TieTieUiState(

@@ -881,6 +881,11 @@ private fun QrMetricsCard(qr: QrUiState) {
                 color = colors.onSurface,
             )
             Spacer(Modifier.height(10.dp))
+            SpeedCandleChart(
+                candles = qr.speedCandles,
+                formatSpeed = { String.format(Locale.US, "%.1f KB/s", it) },
+            )
+            Spacer(Modifier.height(12.dp))
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 cells.chunked(2).forEach { row ->
                     Row(

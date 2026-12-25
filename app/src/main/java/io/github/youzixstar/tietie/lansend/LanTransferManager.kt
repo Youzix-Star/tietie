@@ -10,6 +10,8 @@ import io.github.youzixstar.tietie.LanRole
 import io.github.youzixstar.tietie.LanUiState
 import io.github.youzixstar.tietie.Logs
 import io.github.youzixstar.tietie.OutboxMode
+import io.github.youzixstar.tietie.SpeedCandle
+import io.github.youzixstar.tietie.SpeedCandleRecorder
 import io.github.youzixstar.tietie.StatusTone
 import io.github.youzixstar.tietie.Store
 import io.github.youzixstar.tietie.formatBytes
@@ -52,6 +54,9 @@ class LanTransferManager(
     private companion object {
         const val TAG = "LANSEND"
         const val REGISTER_THROTTLE_MS = 1500L
+
+        /** Minimum gap between two windowed-speed observations fed to the candle recorder. */
+        const val RATE_SAMPLE_MS = 200L
     }
 
     private val lock = Any()
@@ -97,6 +102,34 @@ class LanTransferManager(
     private var receiveDone = 0
     private var receiveStartedAt = 0L
     private var lastReceiveEmit = 0L
+
+    // Speed candlestick sampling (shared: only one direction runs at a time)
+    private val speedRecorder = SpeedCandleRecorder()
+    private var rateSampleAt = 0L
+    private var rateSampleBytes = 0L
+
+    private fun resetSpeedLocked() {
+        speedRecorder.reset()
+        rateSampleAt = 0L
+        rateSampleBytes = 0L
+    }
+
+    /** Turns the bytes moved since the previous observation into a KB/s sample. */
+    private fun sampleSpeedLocked(now: Long, bytes: Long, force: Boolean = false): List<SpeedCandle> {
+        if (rateSampleAt == 0L) {
+            rateSampleAt = now
+            rateSampleBytes = bytes
+            return speedRecorder.snapshot()
+        }
+        val dt = now - rateSampleAt
+        if (dt <= 0L) return speedRecorder.snapshot()
+        if (!force && dt < RATE_SAMPLE_MS) return speedRecorder.snapshot()
+        val delta = (bytes - rateSampleBytes).coerceAtLeast(0L)
+        val rate = delta / 1024f / (dt / 1000f)
+        rateSampleAt = now
+        rateSampleBytes = bytes
+        return speedRecorder.sample(now, rate)
+    }
 
     private fun defaultAlias(): String {
         val model = runCatching { Build.MODEL?.trim() }.getOrNull().orEmpty()
@@ -179,6 +212,7 @@ class LanTransferManager(
             filesTotal = 0,
             statusText = "正在搜索附近设备…",
             statusTone = StatusTone.NEUTRAL,
+            speedCandles = emptyList(),
         )
         emit(state)
     }
@@ -331,6 +365,7 @@ class LanTransferManager(
                 filesTotal = 0,
                 statusText = "",
                 statusTone = StatusTone.NEUTRAL,
+                speedCandles = emptyList(),
             )
             emit(state)
         }
@@ -516,6 +551,7 @@ class LanTransferManager(
                     filesTotal = 1,
                     pinRequired = false,
                     pinError = false,
+                    speedCandles = emptyList(),
                 )
                 emit(state)
             }
@@ -540,6 +576,7 @@ class LanTransferManager(
                 receiveDone = 0
                 receiveStartedAt = now
                 lastReceiveEmit = 0L
+                resetSpeedLocked()
                 val total = files.sumOf { it.size.coerceAtLeast(0L) }
                 val label = if (files.size == 1) {
                     files.first().fileName.ifBlank { "文件" }
@@ -561,6 +598,7 @@ class LanTransferManager(
                     filesTotal = files.size,
                     pinRequired = false,
                     pinError = false,
+                    speedCandles = emptyList(),
                 )
                 emit(state)
             }
@@ -587,6 +625,7 @@ class LanTransferManager(
                     elapsedMs = elapsed,
                     speedKbPerSec = speed,
                     progressText = "${formatBytes(got)} / ${formatBytes(total)} · ${formatLanSpeed(speed)}",
+                    speedCandles = sampleSpeedLocked(now, got),
                 )
                 emit(state)
             }
@@ -654,6 +693,7 @@ class LanTransferManager(
                     progressText = "${formatElapsed(elapsed)} · ${formatLanSpeed(speed)}",
                     filesDone = done,
                     filesTotal = filesTotal,
+                    speedCandles = sampleSpeedLocked(now, got, force = true),
                 )
                 receiveSessionId = null
                 receiveFiles = emptyMap()
@@ -680,6 +720,7 @@ class LanTransferManager(
                     speedKbPerSec = 0f,
                     filesDone = 0,
                     filesTotal = 0,
+                    speedCandles = emptyList(),
                 )
                 emit(state)
             }
@@ -691,6 +732,7 @@ class LanTransferManager(
     fun setRole(role: LanRole) {
         synchronized(lock) {
             if (state.running || state.role == role) return
+            resetSpeedLocked()
             state = state.copy(
                 role = role,
                 statusText = "",
@@ -707,6 +749,7 @@ class LanTransferManager(
                 pinError = false,
                 filesDone = 0,
                 filesTotal = 0,
+                speedCandles = emptyList(),
             )
             emit(state)
         }
@@ -813,6 +856,7 @@ class LanTransferManager(
                     filesTotal = 0,
                     pinRequired = false,
                     pinError = false,
+                    speedCandles = emptyList(),
                 )
             }
             emit(state)
@@ -828,6 +872,7 @@ class LanTransferManager(
                 sendGen++
                 conn = activeConn
                 activeConn = null
+                resetSpeedLocked()
                 state = state.copy(
                     running = false,
                     statusText = "已停止",
@@ -843,6 +888,7 @@ class LanTransferManager(
                     filesTotal = 0,
                     pinRequired = false,
                     pinError = false,
+                    speedCandles = emptyList(),
                 )
                 emit(state)
                 true
@@ -891,6 +937,7 @@ class LanTransferManager(
             gen = ++sendGen
             sendStartedAt = SystemClock.elapsedRealtime()
             lastSendEmit = 0L
+            resetSpeedLocked()
             state = state.copy(
                 running = true,
                 statusText = "正在连接 ${target.alias}…",
@@ -907,6 +954,7 @@ class LanTransferManager(
                 filesTotal = 1,
                 pinRequired = false,
                 pinError = false,
+                speedCandles = emptyList(),
             )
             emit(state)
         }
@@ -1080,6 +1128,7 @@ class LanTransferManager(
                 elapsedMs = elapsed,
                 speedKbPerSec = speed,
                 progressText = "${formatBytes(sent)} / ${formatBytes(total)} · ${formatLanSpeed(speed)}",
+                speedCandles = sampleSpeedLocked(now, sent, force = sent >= total),
             )
             emit(state)
         }
@@ -1093,6 +1142,12 @@ class LanTransferManager(
             val elapsed = (now - sendStartedAt).coerceAtLeast(1L)
             val speed = if (inline) 0f else payload.size / 1024f / (elapsed / 1000f)
             val label = if (payload.isText) "文字" else payload.name
+            val candles = if (inline) {
+                resetSpeedLocked()
+                emptyList()
+            } else {
+                sampleSpeedLocked(now, payload.size, force = true)
+            }
             state = state.copy(
                 running = false,
                 statusText = if (payload.isText) "已发送文字" else "已发送「${payload.name}」",
@@ -1112,6 +1167,7 @@ class LanTransferManager(
                 filesTotal = 1,
                 pinRequired = false,
                 pinError = false,
+                speedCandles = candles,
             )
             emit(state)
         }
@@ -1121,6 +1177,7 @@ class LanTransferManager(
         synchronized(lock) {
             if (gen != sendGen || sendCancelled) return
             activeConn = null
+            resetSpeedLocked()
             state = state.copy(
                 running = false,
                 statusText = message,
@@ -1132,6 +1189,7 @@ class LanTransferManager(
                 transferBytes = 0L,
                 pinRequired = false,
                 pinError = false,
+                speedCandles = emptyList(),
             )
             emit(state)
         }
@@ -1141,6 +1199,7 @@ class LanTransferManager(
         synchronized(lock) {
             if (gen != sendGen) return
             activeConn = null
+            resetSpeedLocked()
             state = state.copy(
                 running = false,
                 statusText = if (invalid) "PIN 错误" else "需要 PIN",
@@ -1152,6 +1211,7 @@ class LanTransferManager(
                 transferBytes = 0L,
                 pinRequired = true,
                 pinError = invalid,
+                speedCandles = emptyList(),
             )
             emit(state)
         }
@@ -1181,6 +1241,7 @@ class LanTransferManager(
         receiveDone = 0
         receiveStartedAt = 0L
         lastReceiveEmit = 0L
+        resetSpeedLocked()
     }
 }
 

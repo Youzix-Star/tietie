@@ -500,6 +500,13 @@ private fun LanMetricsCard(lan: LanUiState) {
                 color = colors.onSurface,
             )
             Spacer(Modifier.height(10.dp))
+            if (lan.running || lan.speedCandles.isNotEmpty()) {
+                SpeedCandleChart(
+                    candles = lan.speedCandles,
+                    formatSpeed = { formatLanSpeed(it) },
+                )
+                Spacer(Modifier.height(12.dp))
+            }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 cells.chunked(2).forEach { row ->
                     Row(
