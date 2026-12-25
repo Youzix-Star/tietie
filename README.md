@@ -8,6 +8,10 @@
 
 [Releases](https://github.com/Youzix-Star/tietie/releases/latest)
 
+## 文档
+
+完整使用指南、各传输模式说明与协议参考：[NekoShare 文档站](https://youzix-star.github.io/tietie/)（VitePress + GitHub Pages，源码在 [docs/](docs/)）
+
 ## 更新日志
 
 详见 [CHANGELOG.md](CHANGELOG.md)

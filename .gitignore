@@ -32,3 +32,8 @@ Thumbs.db
 *.keystore
 keystore/*.jks
 keystore/*.keystore
+
+# VitePress docs
+node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
