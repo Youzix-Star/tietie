@@ -149,6 +149,7 @@ import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.NavKey
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
+import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 
 @Serializable
@@ -204,7 +205,8 @@ fun TieTieApp(
                 updateInfo = UpdateChecker.check()
             }
         }
-        val cornerRadius = rememberTieTieCornerRadius()
+        val systemCornerRadius = rememberNavSystemCornerRadius()
+        val cornerRadius = if (systemCornerRadius <= 0.dp) 32.dp else systemCornerRadius
         val navEffects = remember(colors.surface, cornerRadius) {
             NavDisplayEffects(
                 enableCornerClip = true,
@@ -898,7 +900,7 @@ private fun TieTieMainScreen(
                 .fillMaxSize()
                 .layerBackdropIfAvailable(contentBackdrop),
         ) {
-            TieTieBackground(isDark = isDark)
+            TieTieBackground()
             when (transferMode) {
                 TransferMode.NFC -> HorizontalPager(
                     state = nfcPagerState,
@@ -1328,11 +1330,11 @@ private fun TiePage(
 }
 
 @Composable
-private fun TieTieBackground(isDark: Boolean) {
+private fun TieTieBackground() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (isDark) Color(0xFF0D0D0F) else Color.White),
+            .background(MiuixTheme.colorScheme.surface),
     )
 }
 

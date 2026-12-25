@@ -1,5 +1,10 @@
 # 📝 更新日志
 
+## v0.9.7 (2026-12-25)
+* 开场页进入主页的展开转场改为完全按 Miuix 官方示例接入：目标页 entry 指定 NavTransitions.Expansion，其余导航保持 MiuixDefault，源按钮用 navTransitionSource 绑定目标路由，不再自行拼装转场参数
+* 删除自研的系统圆角读取工具，改用 Miuix 官方 rememberNavSystemCornerRadius()（无圆角平台回退 32dp），展开逐渐变为完整连续圆角
+* 按钮与主页配色对齐 Miuix 官方示例：圆按钮改为 surfaceContainer 纯色卡片，主页背景改为 Miuix surface，展开容器色、遮罩背景与页面一致
+
 ## v0.9.6 (2026-12-25)
 * 修复开场页展开转场后半段圆角收成直角的问题：可靠读取设备屏幕圆角并在取不到时回退 32dp，页面始终保持完整的连续圆角/超椭圆轮廓
 * 根导航宿主纳入 Miuix 主题，展开/转场统一使用 Miuix 主题环境与连续圆角，展开表面色与主页实际背景（浅色白、深色 #0D0D0F）一致

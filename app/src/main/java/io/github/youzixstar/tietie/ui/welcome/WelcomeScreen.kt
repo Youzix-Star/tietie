@@ -53,10 +53,6 @@ import kotlin.math.PI
 private val WelcomeMarkSize = 120.dp
 private val WelcomeButtonSize = 70.dp
 
-/** Background colour of the round continue button, shared with its nav expansion source. */
-internal fun welcomeDiscColor(dark: Boolean): Color =
-    if (dark) Color(0xFF494167) else Color(0xFF9B86EA)
-
 @Composable
 fun WelcomeScreen(
     dark: Boolean,
@@ -192,7 +188,7 @@ fun WelcomeScreen(
                         color = scheme.onBackground,
                     )
                 }
-                val disc = if (!dark && capture != null) Color.White else welcomeDiscColor(dark)
+                // 与 Miuix 示例的圆形展开源一致：surfaceContainer 纯色圆卡片 + 图标。
                 Card(
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .welcomeEntrance({ action.value }, 18.dp, 4.dp)
@@ -205,43 +201,18 @@ fun WelcomeScreen(
                             role = Role.Button
                         },
                     cornerRadius = 0.dp,
-                    colors = CardDefaults.defaultColors(
-                        color = when {
-                            dormant -> disc
-                            !dark && capture != null -> Color.Transparent
-                            else -> disc
-                        },
-                    ),
+                    colors = CardDefaults.defaultColors(color = scheme.surfaceContainer),
                     onClick = onEnter.takeIf { action.value >= 0.95f },
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (!dormant && !dark && capture != null) {
-                            Box(
-                                Modifier.matchParentSize()
-                                    .textureBlur(
-                                        backdrop = capture,
-                                        shape = CircleShape,
-                                        blurRadius = 50f,
-                                        noiseCoefficient = BlurDefaults.NoiseCoefficient,
-                                        colors = BlurColors(
-                                            blendColors = listOf(
-                                                BlendColorEntry(Color(0xFF2E2E2E), BlurBlendMode.LinearLight),
-                                                BlendColorEntry(Color(0xFF1AF200), BlurBlendMode.Lab),
-                                            ),
-                                        ),
-                                        contentBlendMode = BlendMode.DstIn,
-                                    )
-                                    .background(Color.White),
-                            )
-                        }
                         Icon(
                             imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
                             contentDescription = null,
                             modifier = Modifier.size(36.dp),
-                            tint = Color.White,
+                            tint = scheme.onSurfaceContainer,
                         )
                     }
                 }

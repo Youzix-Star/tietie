@@ -37,7 +37,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -56,10 +55,7 @@ import io.github.youzixstar.tietie.protocol.Protocol
 import io.github.youzixstar.tietie.protocol.ProtocolException
 import io.github.youzixstar.tietie.ui.TieTieApp
 import io.github.youzixstar.tietie.ui.TieTieTheme
-import io.github.youzixstar.tietie.ui.isGlassSupported
-import io.github.youzixstar.tietie.ui.rememberTieTieCornerRadius
 import io.github.youzixstar.tietie.ui.welcome.WelcomeScreen
-import io.github.youzixstar.tietie.ui.welcome.welcomeDiscColor
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -70,8 +66,10 @@ import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.NavKey
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
+import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Serializable
 private sealed interface RootRoute : NavKey {
@@ -294,22 +292,22 @@ class MainActivity : ComponentActivity() {
         setContent {
             TieTieTheme(monet = uiState.monet) {
                 val dark = isSystemInDarkTheme()
-                val homeBackground = if (dark) Color(0xFF0D0D0F) else Color.White
-                val cornerClipRadius = rememberTieTieCornerRadius()
+                val surfaceColor = MiuixTheme.colorScheme.surface
+                val systemCornerRadius = rememberNavSystemCornerRadius()
+                val cornerClipRadius = if (systemCornerRadius <= 0.dp) 32.dp else systemCornerRadius
                 val welcomeSeen = remember { welcomePrefs.getBoolean("seen", false) }
                 val rootStack = rememberNavBackStack<RootRoute>(
                     if (welcomeSeen) RootRoute.Home else RootRoute.Welcome,
                 )
-                val expansion = remember(homeBackground) {
-                    NavTransitions.expansion(containerColor = homeBackground, cornerRadius = 35.dp)
-                }
-                val navEffects = remember(homeBackground, cornerClipRadius) {
+                // 与 Miuix 示例一致：展开的目标页 entry 指定 NavTransitions.Expansion，
+                // 源组件用 navTransitionSource 绑定目标路由，其余页面沿用 MiuixDefault。
+                val navEffects = remember(surfaceColor, cornerClipRadius) {
                     NavDisplayEffects(
                         enableCornerClip = true,
                         cornerClipRadius = cornerClipRadius,
                         cornerClipMode = NavCornerClipMode.Leading,
                         dimAmount = 0.5f,
-                        backdropColor = homeBackground,
+                        backdropColor = surfaceColor,
                         blockInputDuringTransition = true,
                     )
                 }
@@ -318,7 +316,7 @@ class MainActivity : ComponentActivity() {
                     backStack = rootStack,
                     modifier = Modifier.fillMaxSize(),
                     onBack = { finish() },
-                    transition = expansion,
+                    transition = NavTransitions.MiuixDefault,
                     effects = navEffects,
                 ) {
                     entry<RootRoute.Welcome> {
@@ -336,8 +334,8 @@ class MainActivity : ComponentActivity() {
                             dormant = dormant,
                             actionTransitionSource = Modifier.navTransitionSource(
                                 route = RootRoute.Home,
-                                cornerRadius = 35.dp,
-                                containerColor = if (!dark && isGlassSupported) Color.White else welcomeDiscColor(dark),
+                                cornerRadius = 0.dp,
+                                containerColor = MiuixTheme.colorScheme.surfaceContainer,
                                 shape = CircleShape,
                                 sourceKey = "welcome-enter",
                             ),
@@ -350,7 +348,7 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
-                    entry<RootRoute.Home> {
+                    entry<RootRoute.Home>(transition = NavTransitions.Expansion) {
                         TieTieApp(
                             state = uiState,
                             onOutboxTextChange = { text ->
