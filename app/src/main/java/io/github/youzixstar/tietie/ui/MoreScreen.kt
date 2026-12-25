@@ -1,21 +1,36 @@
 package io.github.youzixstar.tietie.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Scan
+import top.yukonga.miuix.kmp.icon.symbol.Share
+import top.yukonga.miuix.kmp.icon.symbol.SoundWave
 import top.yukonga.miuix.kmp.nav.transition.NavTransitionCorners
 import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
@@ -24,13 +39,14 @@ private val MoreCardRadius = 18.dp
 private data class MoreMode(
     val title: String,
     val summary: String,
+    val icon: ImageVector,
     val mode: TransferMode,
 )
 
 private val moreModes = listOf(
-    MoreMode("声波传输", "4-FSK 声波", TransferMode.AUDIO),
-    MoreMode("动态二维码", "屏幕对相机", TransferMode.QR),
-    MoreMode("互传联盟", "MTA / CatShare v1", TransferMode.MTA),
+    MoreMode("声波传输", "4-FSK 声波", MiuixIcons.Symbol.SoundWave.toImageVector(), TransferMode.AUDIO),
+    MoreMode("动态二维码", "屏幕对相机", MiuixIcons.Symbol.Scan.toImageVector(), TransferMode.QR),
+    MoreMode("互传联盟", "MTA / CatShare v1", MiuixIcons.Symbol.Share.toImageVector(), TransferMode.MTA),
 )
 
 /**
@@ -79,6 +95,7 @@ internal fun MorePage(
                     ModeEntry(
                         title = item.title,
                         summary = item.summary,
+                        icon = item.icon,
                         sourceModifier = Modifier
                             .fillMaxWidth()
                             .navTransitionSource(
@@ -100,6 +117,7 @@ internal fun MorePage(
 private fun ModeEntry(
     title: String,
     summary: String,
+    icon: ImageVector,
     sourceModifier: Modifier,
     onClick: () -> Unit,
 ) {
@@ -107,6 +125,34 @@ private fun ModeEntry(
         modifier = sourceModifier,
         title = title,
         summary = summary,
+        startAction = { MiuixIconBadge(icon = icon) },
         onClick = onClick,
     )
+}
+
+/**
+ * Miuix 风格图标徽章：用主题浅色圆形底托住 Miuix 图标，供更多页与关于页列表使用。
+ */
+@Composable
+internal fun MiuixIconBadge(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    size: Dp = 38.dp,
+    containerColor: Color = MiuixTheme.colorScheme.primaryContainer,
+    contentColor: Color = MiuixTheme.colorScheme.onPrimaryContainer,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(containerColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(size * 0.55f),
+            tint = contentColor,
+        )
+    }
 }

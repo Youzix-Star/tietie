@@ -62,7 +62,12 @@ import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Document
+import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.Log1
+import top.yukonga.miuix.kmp.icon.symbol.SystemUpdate
+import top.yukonga.miuix.kmp.icon.symbol.Tasks
 import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -155,6 +160,12 @@ internal fun AboutScreen(
                         BasicComponent(
                             title = "GitHub 仓库",
                             summary = "查看源码",
+                            startAction = {
+                                MiuixIconBadge(
+                                    icon = MiuixIcons.Symbol.Folder.toImageVector(),
+                                    size = 34.dp,
+                                )
+                            },
                             onClick = {
                                 openUrl(context, "https://github.com/Youzix-Star/tietie")
                             },
@@ -170,6 +181,12 @@ internal fun AboutScreen(
                         BasicComponent(
                             title = "构建记录",
                             summary = "GitHub Actions",
+                            startAction = {
+                                MiuixIconBadge(
+                                    icon = MiuixIcons.Symbol.Tasks.toImageVector(),
+                                    size = 34.dp,
+                                )
+                            },
                             onClick = {
                                 openUrl(context, "https://github.com/Youzix-Star/tietie/actions")
                             },
@@ -177,6 +194,12 @@ internal fun AboutScreen(
                         BasicComponent(
                             title = "检查更新",
                             summary = if (checkingUpdate) "正在检查…" else "自动检测 GitHub Release",
+                            startAction = {
+                                MiuixIconBadge(
+                                    icon = MiuixIcons.Symbol.SystemUpdate.toImageVector(),
+                                    size = 34.dp,
+                                )
+                            },
                             onClick = {
                                 if (!checkingUpdate) {
                                     checkingUpdate = true
@@ -200,11 +223,23 @@ internal fun AboutScreen(
                         BasicComponent(
                             title = "开源许可",
                             summary = "使用的开源项目与许可证",
+                            startAction = {
+                                MiuixIconBadge(
+                                    icon = MiuixIcons.Symbol.Document.toImageVector(),
+                                    size = 34.dp,
+                                )
+                            },
                             onClick = onOpenLicenses,
                         )
                         BasicComponent(
                             title = "诊断日志",
                             summary = "查看 NFC 与传输过程记录",
+                            startAction = {
+                                MiuixIconBadge(
+                                    icon = MiuixIcons.Symbol.Log1.toImageVector(),
+                                    size = 34.dp,
+                                )
+                            },
                             onClick = onOpenLogs,
                         )
                     }
