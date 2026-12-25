@@ -36,10 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.github.youzixstar.tietie.audio.AudioTransferManager
-import io.github.youzixstar.tietie.imagefax.ImageFaxManager
 import io.github.youzixstar.tietie.lansend.LanTransferManager
 import io.github.youzixstar.tietie.mutualshare.MtaTransferManager
-import io.github.youzixstar.tietie.ui.ImageFaxActions
+import io.github.youzixstar.tietie.webshare.WebTransferManager
+import io.github.youzixstar.tietie.ui.WebActions
 import io.github.youzixstar.tietie.ui.LanActions
 import io.github.youzixstar.tietie.ui.QrActions
 import io.github.youzixstar.tietie.qrxfer.QrTransferManager
@@ -115,26 +115,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-    private lateinit var imageFaxManager: ImageFaxManager
-    private lateinit var imageFaxActions: ImageFaxActions
-    private var pendingImageFaxStart = false
-
-    private val pickImage =
-        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-            if (uri != null) imageFaxManager.loadImage(uri)
-        }
-
-    private val imageFaxPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (!pendingImageFaxStart) return@registerForActivityResult
-            pendingImageFaxStart = false
-            if (granted) {
-                imageFaxManager.start()
-            } else {
-                imageFaxManager.permissionDenied()
-            }
-        }
-
     private lateinit var qrManager: QrTransferManager
     private lateinit var qrActions: QrActions
     private var pendingQrStart = false
@@ -156,6 +136,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var mtaManager: MtaTransferManager
     private lateinit var mtaActions: LanActions
     private var pendingMtaStart = false
+
+    private lateinit var webManager: WebTransferManager
+    private lateinit var webActions: WebActions
 
     private val mtaPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -236,12 +219,39 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    private val webLocalNetworkPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                Logs.i(TAG, "user action: start web after LOCAL_NETWORK granted")
+                webManager.toggle()
+            } else {
+                Logs.i(TAG, "LOCAL_NETWORK permission denied for web")
+                webManager.permissionDenied()
+            }
+        }
+
     private fun hasLocalNetworkPermission(): Boolean {
         if (Build.VERSION.SDK_INT < 37) return true
         return ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.ACCESS_LOCAL_NETWORK,
         ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun onWebToggle() {
+        val web = uiState.web
+        if (web.running) {
+            Logs.i(TAG, "user action: stop web role=${web.role}")
+            webManager.toggle()
+            return
+        }
+        if (hasLocalNetworkPermission()) {
+            Logs.i(TAG, "user action: start web role=${web.role}")
+            webManager.toggle()
+        } else {
+            Logs.i(TAG, "requesting ACCESS_LOCAL_NETWORK permission for web")
+            webLocalNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }
     }
 
     private fun onLanToggle() {
@@ -274,28 +284,13 @@ class MainActivity : ComponentActivity() {
         audioManager = AudioTransferManager(this, store) { audioState ->
             postUi {
                 uiState = uiState.copy(audio = audioState)
-                keepScreenOn(audioState.running || uiState.imageFax.running || uiState.qr.running || uiState.lan.running || uiState.mta.running || readerActive)
+                keepScreenOn(audioState.running || uiState.web.running || uiState.qr.running || uiState.lan.running || uiState.mta.running || readerActive)
             }
         }
-        imageFaxManager = ImageFaxManager(this) { faxState ->
-            postUi {
-                uiState = uiState.copy(imageFax = faxState)
-                keepScreenOn(faxState.running || uiState.audio.running || uiState.qr.running || uiState.lan.running || uiState.mta.running || readerActive)
-            }
-        }
-        imageFaxActions = ImageFaxActions(
-            onRoleChange = { role -> imageFaxManager.setRole(role) },
-            onToggle = { onImageFaxToggle() },
-            onPickImage = { pickImage.launch("image/*") },
-            onProfileChange = { id -> imageFaxManager.setProfile(id) },
-            onGrayChange = { gray -> imageFaxManager.setGray(gray) },
-            onMaxDimChange = { dim -> imageFaxManager.setMaxDim(dim) },
-            onSave = { saveImageFax() },
-        )
         qrManager = QrTransferManager(this, store) { qrState ->
             postUi {
                 uiState = uiState.copy(qr = qrState)
-                keepScreenOn(qrState.running || uiState.audio.running || uiState.imageFax.running || uiState.lan.running || uiState.mta.running || readerActive)
+                keepScreenOn(qrState.running || uiState.audio.running || uiState.web.running || uiState.lan.running || uiState.mta.running || readerActive)
             }
         }
         qrActions = QrActions(
@@ -313,7 +308,7 @@ class MainActivity : ComponentActivity() {
         lanManager = LanTransferManager(this, store) { lanState ->
             postUi {
                 uiState = uiState.copy(lan = lanState)
-                keepScreenOn(lanState.running || uiState.audio.running || uiState.imageFax.running || uiState.qr.running || uiState.mta.running || readerActive)
+                keepScreenOn(lanState.running || uiState.audio.running || uiState.web.running || uiState.qr.running || uiState.mta.running || readerActive)
             }
         }
         lanActions = LanActions(
@@ -329,7 +324,7 @@ class MainActivity : ComponentActivity() {
             postUi {
                 uiState = uiState.copy(mta = mtaState)
                 keepScreenOn(
-                    mtaState.running || uiState.audio.running || uiState.imageFax.running ||
+                    mtaState.running || uiState.audio.running || uiState.web.running ||
                         uiState.qr.running || uiState.lan.running || readerActive,
                 )
             }
@@ -342,6 +337,20 @@ class MainActivity : ComponentActivity() {
             onTabActive = { active -> onMtaTabActive(active) },
             onPinSubmit = { },
             onPinDismiss = { },
+        )
+        webManager = WebTransferManager(this, store) { webState ->
+            postUi {
+                uiState = uiState.copy(web = webState)
+                keepScreenOn(
+                    webState.running || uiState.audio.running || uiState.qr.running ||
+                        uiState.lan.running || uiState.mta.running || readerActive,
+                )
+            }
+        }
+        webActions = WebActions(
+            onRoleChange = { role -> webManager.setRole(role) },
+            onToggle = { onWebToggle() },
+            onTabActive = { active -> webManager.setTabActive(active) },
         )
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         initialOutboxText = store.getOutbox()
@@ -409,7 +418,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onAudioRoleChange = { role -> audioManager.setRole(role) },
                 onAudioToggle = { onAudioToggle() },
-                imageFaxActions = imageFaxActions,
+                webActions = webActions,
                 qrActions = qrActions,
                 lanActions = lanActions,
                 mtaActions = mtaActions,
@@ -443,6 +452,7 @@ class MainActivity : ComponentActivity() {
         }
         lanManager.onResume()
         mtaManager.onResume()
+        webManager.onResume()
         updateRuntime()
     }
 
@@ -454,10 +464,10 @@ class MainActivity : ComponentActivity() {
         synchronized(readerLock) { readerActive = false }
         disableReaderMode()
         audioManager.stop()
-        imageFaxManager.stop()
         qrManager.stop()
         lanManager.onPause()
         mtaManager.onPause()
+        webManager.onPause()
         keepScreenOn(false)
         updateRuntime()
     }
@@ -465,10 +475,10 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         Logs.i(TAG, "onDestroy")
         audioManager.stop()
-        imageFaxManager.stop()
         qrManager.stop()
         lanManager.stop()
         mtaManager.stop()
+        webManager.stop()
         store.setTransferListener(null)
         disableReaderMode()
         super.onDestroy()
@@ -736,26 +746,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun onImageFaxToggle() {
-        val fax = uiState.imageFax
-        if (fax.running) {
-            Logs.i(TAG, "user action: stop image fax role=${fax.role}")
-            imageFaxManager.stop()
-            return
-        }
-        val needsMic = fax.role == ImageFaxRole.RECEIVE
-        if (!needsMic || ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            Logs.i(TAG, "user action: start image fax role=${fax.role}")
-            imageFaxManager.start()
-        } else {
-            Logs.i(TAG, "requesting RECORD_AUDIO permission for image fax role=${fax.role}")
-            pendingImageFaxStart = true
-            imageFaxPermission.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
-
     private fun onQrToggle() {
         val qr = uiState.qr
         if (qr.running) {
@@ -774,16 +764,6 @@ class MainActivity : ComponentActivity() {
             pendingQrStart = true
             cameraPermission.launch(Manifest.permission.CAMERA)
         }
-    }
-
-    private fun saveImageFax() {
-        val path = imageFaxManager.saveReceivedToGallery()
-        Logs.i(TAG, "save received image result=$path")
-        Toast.makeText(
-            this,
-            if (path != null) "已保存：$path" else "保存失败",
-            Toast.LENGTH_SHORT,
-        ).show()
     }
 
     private fun refreshIdleStatus() {

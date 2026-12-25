@@ -1,0 +1,993 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#6200ee">
+<title>NekoShare 网页互传</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%236200ee'/%3E%3Cpath fill='%23fff' d='M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v12h10V5H7zm5 14a1 1 0 1 0 0 2 1 1 0 0 0 0-2z'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --primary: #6200EE;
+    --primary-dark: #3700B3;
+    --on-primary: #FFFFFF;
+    --primary-container: #EDE7F6;
+    --on-primary-container: #21005D;
+    --secondary: #03DAC6;
+    --bg: #FAFAFA;
+    --surface: #FFFFFF;
+    --surface-2: #F5F5F5;
+    --on-surface: rgba(0, 0, 0, .87);
+    --on-surface-secondary: rgba(0, 0, 0, .60);
+    --divider: rgba(0, 0, 0, .12);
+    --outline: rgba(0, 0, 0, .38);
+    --field-bg: #F1F1F1;
+    --error: #B00020;
+    --error-container: #FDECEE;
+    --success: #1B7F4B;
+    --snack-bg: #323232;
+    --snack-fg: #FFFFFF;
+    --snack-action: #03DAC6;
+    --shadow-1: 0 1px 3px rgba(0, 0, 0, .12), 0 1px 2px rgba(0, 0, 0, .08);
+    --shadow-2: 0 2px 4px -1px rgba(0, 0, 0, .2), 0 4px 5px 0 rgba(0, 0, 0, .14), 0 1px 10px 0 rgba(0, 0, 0, .12);
+    --shadow-4: 0 4px 6px -2px rgba(0, 0, 0, .2), 0 8px 12px 2px rgba(0, 0, 0, .14), 0 3px 16px 2px rgba(0, 0, 0, .12);
+    --radius: 8px;
+    --btn-radius: 4px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --primary: #BB86FC;
+      --primary-dark: #3700B3;
+      --on-primary: #000000;
+      --primary-container: rgba(187, 134, 252, .18);
+      --on-primary-container: #EADDFF;
+      --secondary: #03DAC6;
+      --bg: #121212;
+      --surface: #1E1E1E;
+      --surface-2: #262626;
+      --on-surface: rgba(255, 255, 255, .87);
+      --on-surface-secondary: rgba(255, 255, 255, .60);
+      --divider: rgba(255, 255, 255, .12);
+      --outline: rgba(255, 255, 255, .30);
+      --field-bg: #2A2A2A;
+      --error: #CF6679;
+      --error-container: rgba(207, 102, 121, .16);
+      --success: #6FD8A3;
+      --snack-bg: #E6E6E6;
+      --snack-fg: #121212;
+      --snack-action: #3700B3;
+      --shadow-1: 0 1px 3px rgba(0, 0, 0, .5);
+      --shadow-2: 0 2px 6px rgba(0, 0, 0, .55), 0 1px 3px rgba(0, 0, 0, .4);
+      --shadow-4: 0 6px 16px rgba(0, 0, 0, .6);
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--on-surface);
+    font-family: "Noto Sans SC", "Source Han Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", Roboto, system-ui, -apple-system, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color .2s ease, color .2s ease;
+  }
+  .icon { width: 24px; height: 24px; fill: currentColor; flex: 0 0 auto; display: inline-block; vertical-align: middle; }
+  button { font-family: inherit; }
+  .appbar {
+    position: sticky; top: 0; z-index: 20;
+    background: var(--primary);
+    color: var(--on-primary);
+    box-shadow: var(--shadow-2);
+  }
+  .appbar-inner {
+    max-width: 940px; margin: 0 auto; height: 64px; padding: 0 20px;
+    display: flex; align-items: center; gap: 14px;
+  }
+  .brand-badge {
+    width: 38px; height: 38px; border-radius: 50%;
+    background: rgba(255, 255, 255, .18);
+    display: grid; place-items: center; flex: 0 0 auto;
+  }
+  .appbar .titles { min-width: 0; flex: 1; }
+  .appbar h1 { margin: 0; font-size: 19px; font-weight: 500; letter-spacing: .3px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .appbar p { margin: 2px 0 0; font-size: 12px; opacity: .78; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .icon-btn {
+    position: relative; overflow: hidden;
+    width: 40px; height: 40px; border: none; border-radius: 50%;
+    background: transparent; color: inherit; cursor: pointer;
+    display: inline-grid; place-items: center; flex: 0 0 auto;
+    transition: background-color .15s ease;
+  }
+  .icon-btn:hover { background: rgba(255, 255, 255, .14); }
+  .icon-btn.dark { color: var(--on-surface-secondary); }
+  .icon-btn.dark:hover { background: rgba(127, 127, 127, .14); }
+  .icon-btn.spin .icon { animation: spin .6s linear; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .tabs {
+    position: sticky; top: 64px; z-index: 15;
+    background: var(--surface);
+    border-bottom: 1px solid var(--divider);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, .08);
+    display: flex; justify-content: center;
+  }
+  .tab {
+    position: relative; overflow: hidden;
+    flex: 1; max-width: 280px; height: 48px; padding: 0 12px;
+    border: none; background: transparent; cursor: pointer;
+    color: var(--on-surface-secondary);
+    font-size: 14px; font-weight: 500; letter-spacing: .4px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    transition: color .2s ease, background-color .15s ease;
+    white-space: nowrap;
+  }
+  .tab:hover { background: rgba(127, 127, 127, .08); }
+  .tab .icon { width: 20px; height: 20px; }
+  .tab.active { color: var(--primary); }
+  .tab.active::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+    height: 3px; background: var(--primary); border-radius: 3px 3px 0 0;
+  }
+  .tab .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--secondary); display: none; }
+  .tab.has-shared .dot { display: inline-block; }
+  main {
+    max-width: 900px; margin: 0 auto; padding: 20px 16px 40px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  .tab-panel { display: flex; flex-direction: column; gap: 16px; }
+  .tab-panel[hidden] { display: none !important; }
+  .card {
+    background: var(--surface); border-radius: var(--radius);
+    box-shadow: var(--shadow-1); padding: 20px;
+    transition: background-color .2s ease;
+  }
+  .offline {
+    background: var(--error); color: #fff; border-radius: var(--btn-radius);
+    padding: 10px 14px; font-size: 13px; display: flex; align-items: center; gap: 8px;
+    box-shadow: var(--shadow-2);
+  }
+  .offline[hidden] { display: none !important; }
+  .offline .icon { width: 20px; height: 20px; }
+  .drop-card {
+    border: 2px dashed var(--outline);
+    background: var(--surface);
+    text-align: center; padding: 34px 20px 30px;
+    transition: border-color .18s ease, background-color .18s ease, transform .18s ease;
+    cursor: pointer;
+  }
+  .drop-card:hover { border-color: var(--primary); }
+  .drop-card.dragging {
+    border-color: var(--primary); background: var(--primary-container);
+    transform: scale(1.005);
+  }
+  .drop-icon {
+    width: 68px; height: 68px; border-radius: 50%;
+    background: var(--primary-container); color: var(--primary);
+    display: grid; place-items: center; margin: 0 auto 14px;
+  }
+  .drop-icon .icon { width: 36px; height: 36px; }
+  .drop-card h2 { margin: 0 0 6px; font-size: 18px; font-weight: 500; letter-spacing: .2px; }
+  .drop-card p { margin: 0 auto 18px; max-width: 440px; color: var(--on-surface-secondary); font-size: 13px; }
+  .btn {
+    position: relative; overflow: hidden;
+    min-height: 38px; padding: 0 18px; border: none;
+    border-radius: var(--btn-radius);
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    font-size: 14px; font-weight: 500; letter-spacing: .4px;
+    cursor: pointer; text-decoration: none; user-select: none;
+    transition: box-shadow .18s ease, background-color .18s ease, opacity .18s ease, transform .06s ease;
+  }
+  .btn:active { transform: translateY(0.5px); }
+  .btn .icon { width: 18px; height: 18px; }
+  .btn.contained {
+    background: var(--primary); color: var(--on-primary);
+    box-shadow: 0 3px 1px -2px rgba(0, 0, 0, .2), 0 2px 2px 0 rgba(0, 0, 0, .14), 0 1px 5px 0 rgba(0, 0, 0, .12);
+  }
+  .btn.contained:hover { box-shadow: var(--shadow-4); }
+  .btn.text { background: transparent; color: var(--primary); padding: 0 12px; }
+  .btn.text:hover { background: rgba(127, 127, 127, .10); }
+  .btn.outlined { background: transparent; color: var(--primary); border: 1px solid var(--outline); }
+  .btn.outlined:hover { background: var(--primary-container); border-color: var(--primary); }
+  .btn[disabled], .btn.disabled { opacity: .42; pointer-events: none; box-shadow: none; }
+  .ripple {
+    position: absolute; border-radius: 50%; transform: scale(0);
+    background: currentColor; opacity: .22; pointer-events: none;
+    animation: ripple .55s ease-out forwards;
+  }
+  @keyframes ripple { to { transform: scale(2.6); opacity: 0; } }
+  .card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .card-head .icon { color: var(--primary); }
+  .card-head h2 { margin: 0; font-size: 16px; font-weight: 500; flex: 1; }
+  .card-head .hint { font-size: 12px; color: var(--on-surface-secondary); }
+  .field {
+    background: var(--field-bg); border-radius: 4px 4px 0 0;
+    border-bottom: 1px solid var(--outline);
+    padding: 10px 14px 6px; margin-bottom: 14px;
+    transition: border-color .18s ease, background-color .18s ease;
+  }
+  .field:focus-within { border-bottom: 2px solid var(--primary); padding-bottom: 5px; }
+  .field textarea {
+    width: 100%; min-height: 96px; resize: vertical;
+    border: none; outline: none; background: transparent; color: var(--on-surface);
+    font: inherit; font-size: 15px; line-height: 1.55; padding: 0;
+  }
+  .field textarea::placeholder { color: var(--on-surface-secondary); opacity: .8; }
+  .field-meta { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-top: 4px; font-size: 12px; color: var(--on-surface-secondary); }
+  .field-meta > span:first-child { flex: 1; min-width: 0; }
+  .field-meta .limit { margin-left: auto; white-space: nowrap; flex: 0 0 auto; }
+  .field-meta .limit.near { color: var(--error); font-weight: 500; }
+  .actions-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+  .queue { list-style: none; margin: 0 0 14px; padding: 0; }
+  .queue-item {
+    display: flex; align-items: flex-start; gap: 12px; padding: 11px 0;
+    border-bottom: 1px solid var(--divider);
+  }
+  .queue-item:last-child { border-bottom: none; }
+  .file-avatar {
+    width: 40px; height: 40px; border-radius: 50%; flex: 0 0 auto;
+    background: var(--primary-container); color: var(--primary);
+    display: grid; place-items: center;
+  }
+  .file-avatar .icon { width: 22px; height: 22px; }
+  .queue-main { flex: 1; min-width: 0; }
+  .queue-name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .queue-meta { font-size: 12px; color: var(--on-surface-secondary); margin-top: 2px; display: flex; justify-content: space-between; gap: 10px; }
+  .queue-meta .state.done { color: var(--success); }
+  .queue-meta .state.error { color: var(--error); }
+  .progress {
+    height: 4px; border-radius: 2px; margin-top: 8px; overflow: hidden;
+    background: rgba(127, 127, 127, .18);
+  }
+  .progress .fill {
+    height: 100%; width: 0%; border-radius: 2px; background: var(--primary);
+    transition: width .16s linear;
+  }
+  .queue-item.done .progress .fill { background: var(--success); }
+  .queue-item.error .progress .fill { background: var(--error); }
+  .queue-remove { width: 34px; height: 34px; }
+  .queue-remove .icon { width: 20px; height: 20px; }
+  .empty-card { text-align: center; padding: 40px 20px; }
+  .empty-card .empty-icon {
+    width: 72px; height: 72px; border-radius: 50%; margin: 0 auto 14px;
+    background: var(--surface-2); color: var(--on-surface-secondary);
+    display: grid; place-items: center;
+  }
+  .empty-card .empty-icon .icon { width: 38px; height: 38px; }
+  .empty-card h3 { margin: 0 0 6px; font-size: 16px; font-weight: 500; }
+  .empty-card p { margin: 0 auto; max-width: 400px; font-size: 13px; color: var(--on-surface-secondary); }
+  .shared-card { animation: cardIn .25s ease-out; }
+  @keyframes cardIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .shared-file { display: flex; align-items: center; gap: 14px; }
+  .shared-file .file-avatar { width: 52px; height: 52px; }
+  .shared-file .file-avatar .icon { width: 28px; height: 28px; }
+  .shared-info { flex: 1; min-width: 0; }
+  .shared-info h2 { margin: 0 0 3px; font-size: 17px; font-weight: 500; word-break: break-all; }
+  .shared-info p { margin: 0; font-size: 12.5px; color: var(--on-surface-secondary); }
+  .shared-text {
+    margin: 0 0 14px; padding: 14px;
+    background: var(--field-bg); border-radius: 4px;
+    font: inherit; font-size: 14.5px; line-height: 1.65;
+    white-space: pre-wrap; word-break: break-word;
+    max-height: 300px; overflow: auto;
+  }
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px;
+    border-radius: 13px; font-size: 12px; font-weight: 500;
+    background: var(--primary-container); color: var(--on-primary-container);
+  }
+  .chip .icon { width: 15px; height: 15px; }
+  .note {
+    display: flex; gap: 10px; align-items: flex-start;
+    font-size: 12.5px; color: var(--on-surface-secondary);
+    padding: 12px 14px; border-radius: var(--btn-radius);
+    background: var(--surface-2);
+  }
+  .note .icon { width: 18px; height: 18px; margin-top: 1px; opacity: .8; }
+  .note strong { color: var(--on-surface); font-weight: 500; }
+  footer {
+    text-align: center; font-size: 12px; color: var(--on-surface-secondary);
+    padding: 0 16px 30px; letter-spacing: .2px;
+  }
+  .fab-wrap { display: flex; justify-content: flex-end; }
+  .fab {
+    position: relative; overflow: hidden;
+    width: 56px; height: 56px; border-radius: 50%; border: none;
+    background: var(--primary); color: var(--on-primary);
+    box-shadow: var(--shadow-4); cursor: pointer;
+    display: grid; place-items: center;
+    transition: transform .15s ease, box-shadow .15s ease;
+  }
+  .fab:hover { transform: translateY(-1px); }
+  .fab:active { transform: translateY(0); }
+  .fab .icon { width: 24px; height: 24px; }
+  .hidden { display: none !important; }
+  .snackbar {
+    position: fixed; left: 50%; bottom: 22px; z-index: 100;
+    transform: translate(-50%, 16px); opacity: 0; pointer-events: none;
+    background: var(--snack-bg); color: var(--snack-fg);
+    padding: 11px 16px; border-radius: var(--btn-radius);
+    box-shadow: var(--shadow-4); font-size: 13.5px;
+    max-width: calc(100vw - 28px);
+    display: flex; align-items: center; gap: 14px;
+    transition: opacity .2s ease, transform .2s ease;
+  }
+  .snackbar.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  .snackbar button {
+    border: none; background: transparent; color: var(--snack-action);
+    font-size: 13.5px; font-weight: 600; cursor: pointer; padding: 4px 2px;
+    letter-spacing: .3px;
+  }
+  @media (max-width: 560px) {
+    .appbar-inner { height: 60px; padding: 0 14px; gap: 10px; }
+    .appbar h1 { font-size: 17px; }
+    .tabs { top: 60px; }
+    .tab { font-size: 13px; gap: 6px; padding: 0 8px; }
+    main { padding: 14px 12px 32px; gap: 13px; }
+    .card { padding: 16px; }
+    .drop-card { padding: 26px 14px 24px; }
+    .drop-icon { width: 60px; height: 60px; }
+    .drop-icon .icon { width: 32px; height: 32px; }
+    .shared-file { flex-wrap: wrap; }
+    .shared-file .btn { width: 100%; margin-top: 4px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+  }
+</style>
+</head>
+<body>
+<!-- Material Design Icons (Google Material Icons, Apache-2.0), inlined for offline use. -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-8 3.58-8 8s3.58 8 8 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h12v2H4z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></symbol>
+  <symbol id="i-error" viewBox="0 0 24 24"><path d="M11 15h2v2h-2zm0-8h2v6h-2zm.99-5C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z"/></symbol>
+  <symbol id="i-delete" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M19 3H4.99c-1.11 0-1.98.89-1.98 2L3 19c0 1.1.88 2 1.99 2H19c1.1 0 2-.9 2-2V5c0-1.11-.9-2-2-2zm0 12h-4c0 1.66-1.35 3-3 3s-3-1.34-3-3H4.99V5H19v10z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></symbol>
+</svg>
+
+<header class="appbar">
+  <div class="appbar-inner">
+    <span class="brand-badge" aria-hidden="true"><svg class="icon"><use href="#i-phone"/></svg></span>
+    <div class="titles">
+      <h1>NekoShare 网页互传</h1>
+      <p id="deviceName">正在连接手机…</p>
+    </div>
+    <button class="icon-btn" id="refreshBtn" type="button" aria-label="刷新状态" title="刷新状态">
+      <svg class="icon"><use href="#i-refresh"/></svg>
+    </button>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist" aria-label="传输方向">
+  <button class="tab active" id="tabBtnUpload" type="button" role="tab" aria-selected="true" aria-controls="panelUpload" data-tab="upload">
+    <svg class="icon"><use href="#i-upload"/></svg>发送给手机
+  </button>
+  <button class="tab" id="tabBtnDownload" type="button" role="tab" aria-selected="false" aria-controls="panelDownload" data-tab="download">
+    <svg class="icon"><use href="#i-download"/></svg>从手机接收
+    <span class="dot" aria-hidden="true"></span>
+  </button>
+</nav>
+
+<main>
+  <div class="offline" id="offlineBar" hidden>
+    <svg class="icon"><use href="#i-error"/></svg>
+    <span>与手机的连接已断开，确认手机仍在「网页互传」页面并保持开启。</span>
+  </div>
+
+  <section class="tab-panel" id="panelUpload" role="tabpanel" aria-labelledby="tabBtnUpload">
+    <div class="card drop-card" id="dropZone" tabindex="0" role="button" aria-label="选择或拖入文件">
+      <div class="drop-icon"><svg class="icon"><use href="#i-upload"/></svg></div>
+      <h2>拖拽文件到这里</h2>
+      <p>也可以点击选择文件。文件只在当前本地网络内直接传到手机，不需要安装 App，也不需要互联网。</p>
+      <button class="btn contained" id="pickBtn" type="button">
+        <svg class="icon"><use href="#i-file"/></svg>选择文件
+      </button>
+      <input type="file" id="fileInput" multiple hidden>
+    </div>
+
+    <div class="card hidden" id="queueCard">
+      <div class="card-head">
+        <svg class="icon"><use href="#i-file"/></svg>
+        <h2>待发送文件 <span class="hint" id="queueCount"></span></h2>
+        <button class="btn text" id="clearQueueBtn" type="button">清空</button>
+      </div>
+      <ul class="queue" id="queueList"></ul>
+      <div class="actions-row">
+        <button class="btn contained" id="uploadBtn" type="button">
+          <svg class="icon"><use href="#i-send"/></svg><span id="uploadBtnText">全部发送到手机</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <svg class="icon"><use href="#i-text"/></svg>
+        <h2>发送文字</h2>
+      </div>
+      <div class="field">
+        <textarea id="textInput" placeholder="输入要发送到手机的文字…" aria-label="要发送的文字"></textarea>
+        <div class="field-meta">
+          <span>文字会出现在手机 NekoShare 的「最近收到」里</span>
+          <span class="limit" id="textCount">0 / 16384 字节</span>
+        </div>
+      </div>
+      <div class="actions-row">
+        <button class="btn contained" id="sendTextBtn" type="button">
+          <svg class="icon"><use href="#i-send"/></svg><span>发送文字</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="note">
+      <svg class="icon"><use href="#i-info"/></svg>
+      <span><strong>小提示：</strong>大文件请保持本页面在前台。同一 Wi-Fi 下的任何设备都能打开本页，传到陌生人的手机前记得先停止手机端服务。</span>
+    </div>
+  </section>
+
+  <section class="tab-panel" id="panelDownload" role="tabpanel" aria-labelledby="tabBtnDownload" hidden>
+    <div class="card empty-card" id="sharedEmpty">
+      <div class="empty-icon"><svg class="icon"><use href="#i-inbox"/></svg></div>
+      <h3>手机上还没有分享内容</h3>
+      <p>在手机 NekoShare 的「网页 · 发送」里选择文字或文件并点击发送，内容就会出现在这里，供本页面下载或复制。</p>
+    </div>
+    <div id="sharedContent" hidden></div>
+    <div class="note">
+      <svg class="icon"><use href="#i-info"/></svg>
+      <span><strong>自动刷新：</strong>本页面每 2 秒向手机同步一次，手机端更换分享内容后这里会自动更新。</span>
+    </div>
+  </section>
+</main>
+
+<footer>NekoShare 网页互传 · 仅在本地网络内传输，不经过互联网</footer>
+<div class="snackbar" id="snackbar" role="status" aria-live="polite"><span id="snackText"></span><button id="snackAction" type="button" hidden></button></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var MAX_TEXT_BYTES = 16384;
+  var state = null;
+  var online = true;
+  var firstFetchDone = false;
+  var pollTimer = 0;
+  var lastSharedKey = '__unset__';
+  var lastNotifiedSharedId = null;
+  var uploadInFlight = false;
+
+  var queue = [];
+  var queueSeq = 0;
+  var snackTimer = 0;
+
+  function icon(id, cls) {
+    return '<svg class="' + (cls || 'icon') + '" aria-hidden="true"><use href="#' + id + '"/></svg>';
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function formatBytes(bytes) {
+    var n = Number(bytes) || 0;
+    if (n < 1024) return n + ' B';
+    var units = ['KB', 'MB', 'GB', 'TB'];
+    var value = n / 1024;
+    var index = 0;
+    while (value >= 1024 && index < units.length - 1) {
+      value /= 1024;
+      index++;
+    }
+    var digits = value >= 100 ? 0 : value >= 10 ? 1 : 2;
+    return value.toFixed(digits) + ' ' + units[index];
+  }
+
+  function byteLength(text) {
+    if (window.TextEncoder) return new TextEncoder().encode(text).length;
+    return unescape(encodeURIComponent(text)).length;
+  }
+
+  function showSnack(text, actionLabel, action, duration) {
+    var bar = $('snackbar');
+    $('snackText').textContent = text;
+    var btn = $('snackAction');
+    if (actionLabel && action) {
+      btn.hidden = false;
+      btn.textContent = actionLabel;
+      btn.onclick = function () {
+        hideSnack();
+        try { action(); } catch (e) { /* ignore */ }
+      };
+    } else {
+      btn.hidden = true;
+      btn.onclick = null;
+    }
+    bar.classList.add('show');
+    clearTimeout(snackTimer);
+    snackTimer = setTimeout(hideSnack, duration || 3600);
+  }
+
+  function hideSnack() {
+    var bar = $('snackbar');
+    bar.classList.remove('show');
+    clearTimeout(snackTimer);
+  }
+
+  // Material Design ripple on buttons and tabs.
+  document.addEventListener('pointerdown', function (event) {
+    var target = event.target.closest ? event.target.closest('.btn, .icon-btn, .tab, .fab') : null;
+    if (!target || target.disabled) return;
+    var rect = target.getBoundingClientRect();
+    var size = Math.max(rect.width, rect.height);
+    var ripple = document.createElement('span');
+    ripple.className = 'ripple';
+    ripple.style.width = ripple.style.height = size + 'px';
+    ripple.style.left = (event.clientX - rect.left - size / 2) + 'px';
+    ripple.style.top = (event.clientY - rect.top - size / 2) + 'px';
+    target.appendChild(ripple);
+    setTimeout(function () { if (ripple.parentNode) ripple.parentNode.removeChild(ripple); }, 600);
+  });
+
+  // ---------------------------------------------------------------- tabs
+  function selectTab(name) {
+    var upload = name === 'upload';
+    $('tabBtnUpload').classList.toggle('active', upload);
+    $('tabBtnUpload').setAttribute('aria-selected', upload ? 'true' : 'false');
+    $('tabBtnDownload').classList.toggle('active', !upload);
+    $('tabBtnDownload').setAttribute('aria-selected', upload ? 'false' : 'true');
+    $('panelUpload').hidden = !upload;
+    $('panelDownload').hidden = upload;
+    if (!upload) fetchState();
+  }
+  $('tabBtnUpload').addEventListener('click', function () { selectTab('upload'); });
+  $('tabBtnDownload').addEventListener('click', function () { selectTab('download'); });
+
+  // ---------------------------------------------------------------- state polling
+  function setOnline(value) {
+    if (online === value) return;
+    online = value;
+    $('offlineBar').hidden = value;
+    if (value && firstFetchDone) showSnack('已重新连接到手机');
+  }
+
+  function fetchState() {
+    return fetch('/api/state', { cache: 'no-store' })
+      .then(function (response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.json();
+      })
+      .then(function (data) {
+        if (!data || !data.ok) throw new Error('bad state');
+        state = data;
+        firstFetchDone = true;
+        setOnline(true);
+        renderState();
+      })
+      .catch(function () {
+        setOnline(false);
+        $('deviceName').textContent = online ? '设备名未知' : '连接已断开';
+      })
+      .finally(function () {
+        schedulePoll();
+      });
+  }
+
+  function schedulePoll() {
+    clearTimeout(pollTimer);
+    if (document.hidden) return;
+    pollTimer = setTimeout(fetchState, 2000);
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      clearTimeout(pollTimer);
+    } else {
+      fetchState();
+    }
+  });
+
+  $('refreshBtn').addEventListener('click', function () {
+    var btn = $('refreshBtn');
+    btn.classList.remove('spin');
+    void btn.offsetWidth;
+    btn.classList.add('spin');
+    fetchState();
+  });
+
+  function renderState() {
+    if (!state) return;
+    $('deviceName').textContent = (state.device || '手机') + ' · 已连接';
+    var shared = state.shared;
+    var badge = $('tabBtnDownload');
+    badge.classList.toggle('has-shared', !!shared);
+    renderShared(shared);
+    if (shared && shared.id !== lastNotifiedSharedId) {
+      if (lastNotifiedSharedId !== null) {
+        showSnack('手机分享了「' + shared.name + '」', '查看', function () { selectTab('download'); });
+      }
+      lastNotifiedSharedId = shared.id;
+    }
+    if (!shared) lastNotifiedSharedId = null;
+  }
+
+  // ---------------------------------------------------------------- shared (download)
+  function renderShared(shared) {
+    var key = shared ? [shared.kind, shared.id, shared.name, shared.size].join('|') : '';
+    if (key === lastSharedKey) return;
+    lastSharedKey = key;
+    var empty = $('sharedEmpty');
+    var content = $('sharedContent');
+    if (!shared) {
+      empty.hidden = false;
+      content.hidden = true;
+      content.innerHTML = '';
+      return;
+    }
+    empty.hidden = true;
+    content.hidden = false;
+    if (shared.kind === 'text') {
+      var text = shared.text || '';
+      content.innerHTML =
+        '<div class="card shared-card">' +
+          '<div class="card-head">' +
+            icon('i-text') +
+            '<h2>手机分享的文字</h2>' +
+            '<span class="chip">' + icon('i-text') + byteLength(text) + ' 字节</span>' +
+          '</div>' +
+          '<pre class="shared-text" id="sharedText"></pre>' +
+          '<div class="actions-row">' +
+            '<button class="btn outlined" id="copySharedBtn" type="button">' + icon('i-copy') + '复制文字</button>' +
+          '</div>' +
+        '</div>';
+      $('sharedText').textContent = text;
+      $('copySharedBtn').addEventListener('click', function () { copyText(text, '文字已复制'); });
+    } else {
+      var href = '/api/download?id=' + encodeURIComponent(shared.id);
+      var mime = shared.mime || 'application/octet-stream';
+      content.innerHTML =
+        '<div class="card shared-card">' +
+          '<div class="shared-file">' +
+            '<span class="file-avatar">' + icon('i-file') + '</span>' +
+            '<div class="shared-info">' +
+              '<h2 id="sharedFileName"></h2>' +
+              '<p>' + formatBytes(shared.size) + ' · ' + escapeHtml(mime) + '</p>' +
+            '</div>' +
+            '<a class="btn contained" id="downloadBtn" href="' + href + '" download>' + icon('i-download') + '下载文件</a>' +
+          '</div>' +
+        '</div>';
+      $('sharedFileName').textContent = shared.name;
+      var link = $('downloadBtn');
+      link.addEventListener('click', function () {
+        showSnack('已开始下载「' + shared.name + '」', null, null, 2400);
+      });
+    }
+  }
+
+  function copyText(text, successMessage) {
+    function fallback() {
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(area);
+      if (ok) showSnack(successMessage || '已复制');
+      else showSnack('复制失败，请长按文字手动复制');
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        showSnack(successMessage || '已复制');
+      }).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  // ---------------------------------------------------------------- upload queue
+  function addFiles(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+    for (var i = 0; i < list.length; i++) {
+      queue.push({ id: ++queueSeq, file: list[i], status: 'pending', progress: 0, error: '' });
+    }
+    renderQueue();
+    showSnack('已加入 ' + list.length + ' 个文件', null, null, 1800);
+  }
+
+  function clearFinished() {
+    if (uploadInFlight) return;
+    queue = [];
+    renderQueue();
+  }
+
+  function removeQueueItem(id) {
+    if (uploadInFlight) return;
+    queue = queue.filter(function (item) { return item.id !== id; });
+    renderQueue();
+  }
+
+  function stateLabel(item) {
+    if (item.status === 'uploading') return '正在发送 ' + Math.round(item.progress) + '%';
+    if (item.status === 'done') return '已发送';
+    if (item.status === 'error') return item.error || '发送失败';
+    return formatBytes(item.file.size);
+  }
+
+  function renderQueue() {
+    var card = $('queueCard');
+    var listEl = $('queueList');
+    card.classList.toggle('hidden', queue.length === 0);
+    $('queueCount').textContent = queue.length ? '（' + queue.length + '）' : '';
+    $('clearQueueBtn').disabled = uploadInFlight;
+    $('clearQueueBtn').classList.toggle('disabled', uploadInFlight);
+    if (!queue.length) { listEl.innerHTML = ''; return; }
+
+    var html = '';
+    for (var i = 0; i < queue.length; i++) {
+      var item = queue[i];
+      html +=
+        '<li class="queue-item ' + item.status + '" data-id="' + item.id + '">' +
+          '<span class="file-avatar">' + icon('i-file') + '</span>' +
+          '<div class="queue-main">' +
+            '<div class="queue-name"></div>' +
+            '<div class="queue-meta"><span class="state">' + escapeHtml(stateLabel(item)) + '</span><span>' + formatBytes(item.file.size) + '</span></div>' +
+            '<div class="progress"><div class="fill" style="width:' + Math.max(0, Math.min(100, item.progress)) + '%"></div></div>' +
+          '</div>' +
+          '<button class="icon-btn dark queue-remove" type="button" aria-label="移除">' + icon('i-close') + '</button>' +
+        '</li>';
+    }
+    listEl.innerHTML = html;
+    var rows = listEl.querySelectorAll('.queue-item');
+    for (var j = 0; j < rows.length; j++) {
+      var row = rows[j];
+      var id = Number(row.getAttribute('data-id'));
+      var qitem = queue.filter(function (q) { return q.id === id; })[0];
+      if (!qitem) continue;
+      row.querySelector('.queue-name').textContent = qitem.file.name;
+      (function (qid) {
+        row.querySelector('.queue-remove').addEventListener('click', function () { removeQueueItem(qid); });
+      })(id);
+      if (qitem.status === 'uploading' || qitem.status === 'done' || qitem.status === 'error') {
+        row.querySelector('.queue-remove').style.visibility = 'hidden';
+      }
+    }
+    updateUploadButton();
+  }
+
+  function updateQueueRow(item) {
+    var row = document.querySelector('.queue-item[data-id="' + item.id + '"]');
+    if (!row) return;
+    row.className = 'queue-item ' + item.status;
+    var stateEl = row.querySelector('.state');
+    stateEl.textContent = stateLabel(item);
+    stateEl.className = 'state ' + item.status;
+    row.querySelector('.fill').style.width = Math.max(0, Math.min(100, item.progress)) + '%';
+  }
+
+  function updateUploadButton() {
+    var btn = $('uploadBtn');
+    var label = $('uploadBtnText');
+    if (uploadInFlight) {
+      var done = queue.filter(function (item) { return item.status === 'done'; }).length;
+      var total = queue.length;
+      btn.disabled = true;
+      btn.classList.add('disabled');
+      label.textContent = '正在发送（' + done + ' / ' + total + '）';
+    } else {
+      var pending = queue.filter(function (item) { return item.status === 'pending' || item.status === 'error'; }).length;
+      btn.disabled = pending === 0;
+      btn.classList.toggle('disabled', pending === 0);
+      label.textContent = pending > 0 ? '全部发送到手机（' + pending + '）' : '全部发送到手机';
+    }
+  }
+
+  $('pickBtn').addEventListener('click', function (event) {
+    event.stopPropagation();
+    $('fileInput').click();
+  });
+  $('dropZone').addEventListener('click', function () { $('fileInput').click(); });
+  $('dropZone').addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      $('fileInput').click();
+    }
+  });
+  $('fileInput').addEventListener('change', function () {
+    addFiles($('fileInput').files);
+    $('fileInput').value = '';
+  });
+  $('clearQueueBtn').addEventListener('click', clearFinished);
+
+  // drag and drop
+  var dragDepth = 0;
+  function hasFiles(event) {
+    var types = event.dataTransfer && event.dataTransfer.types;
+    if (!types) return false;
+    for (var i = 0; i < types.length; i++) if (types[i] === 'Files') return true;
+    return false;
+  }
+  document.addEventListener('dragenter', function (event) {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    dragDepth++;
+    $('dropZone').classList.add('dragging');
+  });
+  document.addEventListener('dragover', function (event) {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+  });
+  document.addEventListener('dragleave', function (event) {
+    if (!hasFiles(event)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) $('dropZone').classList.remove('dragging');
+  });
+  document.addEventListener('drop', function (event) {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    dragDepth = 0;
+    $('dropZone').classList.remove('dragging');
+    if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
+      addFiles(event.dataTransfer.files);
+    }
+  });
+
+  // send queue
+  function uploadOne(item) {
+    return new Promise(function (resolve) {
+      item.status = 'uploading';
+      item.progress = 0;
+      item.error = '';
+      renderQueue();
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/upload?name=' + encodeURIComponent(item.file.name), true);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = function (event) {
+        if (event.lengthComputable && event.total > 0) {
+          item.progress = (event.loaded / event.total) * 100;
+          updateQueueRow(item);
+        }
+      };
+      xhr.onload = function () {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          item.status = 'done';
+          item.progress = 100;
+          updateQueueRow(item);
+          resolve(true);
+        } else {
+          var message = '发送失败（' + xhr.status + '）';
+          try {
+            var parsed = JSON.parse(xhr.responseText || '{}');
+            if (parsed && parsed.error) message = parsed.error;
+          } catch (e) { /* ignore */ }
+          item.status = 'error';
+          item.error = message;
+          updateQueueRow(item);
+          resolve(false);
+        }
+      };
+      xhr.onerror = function () {
+        item.status = 'error';
+        item.error = '网络中断，请确认手机页面仍开启';
+        updateQueueRow(item);
+        resolve(false);
+      };
+      xhr.onabort = function () {
+        item.status = 'error';
+        item.error = '已取消';
+        updateQueueRow(item);
+        resolve(false);
+      };
+      xhr.send(item.file);
+    });
+  }
+
+  $('uploadBtn').addEventListener('click', function () {
+    if (uploadInFlight) return;
+    var pending = queue.filter(function (item) { return item.status === 'pending' || item.status === 'error'; });
+    if (!pending.length) return;
+    uploadInFlight = true;
+    updateUploadButton();
+    var okCount = 0;
+    var failCount = 0;
+    var index = 0;
+
+    function next() {
+      if (index >= pending.length) {
+        uploadInFlight = false;
+        updateUploadButton();
+        renderQueue();
+        if (failCount === 0) {
+          showSnack('已发送 ' + okCount + ' 个文件到手机');
+          setTimeout(function () {
+            if (uploadInFlight) return;
+            queue = queue.filter(function (item) { return item.status !== 'done'; });
+            renderQueue();
+          }, 1400);
+        } else {
+          showSnack('成功 ' + okCount + ' 个，失败 ' + failCount + ' 个，可再次点击重试');
+        }
+        fetchState();
+        return;
+      }
+      var item = pending[index++];
+      uploadOne(item).then(function (ok) {
+        if (ok) okCount++; else failCount++;
+        updateUploadButton();
+        next();
+      });
+    }
+    next();
+  });
+
+  // send text
+  function updateTextCounter() {
+    var text = $('textInput').value;
+    var bytes = byteLength(text);
+    var el = $('textCount');
+    el.textContent = bytes + ' / ' + MAX_TEXT_BYTES + ' 字节';
+    el.classList.toggle('near', bytes >= MAX_TEXT_BYTES - 512);
+  }
+  $('textInput').addEventListener('input', updateTextCounter);
+  updateTextCounter();
+
+  $('sendTextBtn').addEventListener('click', function () {
+    var input = $('textInput');
+    var text = input.value;
+    if (!text) {
+      showSnack('先输入要发送的文字');
+      input.focus();
+      return;
+    }
+    if (byteLength(text) > MAX_TEXT_BYTES) {
+      showSnack('文字超出 16 KiB 上限，请删减一些');
+      return;
+    }
+    var btn = $('sendTextBtn');
+    btn.disabled = true;
+    btn.classList.add('disabled');
+    fetch('/api/text', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ text: text })
+    }).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        if (!response.ok || !data.ok) throw new Error(data.error || ('HTTP ' + response.status));
+        return data;
+      });
+    }).then(function () {
+      input.value = '';
+      updateTextCounter();
+      showSnack('文字已发送到手机');
+    }).catch(function (error) {
+      showSnack('发送失败：' + (error && error.message ? error.message : '连接中断'));
+    }).finally(function () {
+      btn.disabled = false;
+      btn.classList.remove('disabled');
+    });
+  });
+
+  // Start.
+  updateUploadButton();
+  fetchState();
+})();
+</script>
+</body>
+</html>

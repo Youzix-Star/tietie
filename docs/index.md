@@ -4,7 +4,7 @@ layout: home
 hero:
   name: NekoShare
   text: 贴一下，传过去
-  tagline: 一台 Android 手机上的「非常规」文件传输工具箱。NFC、声波、图片传真、动态二维码、局域网与互传联盟，总有一种信道能把文件送过去。
+  tagline: 一台 Android 手机上的「非常规」文件传输工具箱。NFC、声波、网页互传、动态二维码、局域网与互传联盟，总有一种信道能把文件送过去。
   image:
     src: /logo.png
     alt: NekoShare
@@ -30,11 +30,11 @@ features:
     details: 4-FSK 调制，1200–2100 Hz 四种音调，400 bit/s 链路速率，带 ACK / NAK 确认音与 CRC32 校验。扬声器对着麦克风就能传小段文字。
     link: /guide/audio
     linkText: 了解声波传输
-  - icon: 🖼️
-    title: 图片传真
-    details: OFDM 多载波 + Reed-Solomon 纠错的声音传真，把一张图片变成声音播放出去，接收端实时解调并渐进还原。
-    link: /guide/image
-    linkText: 了解图片传真
+  - icon: 🌐
+    title: 网页互传（HTTP Server）
+    details: 手机本地启动 HTTP 服务，同一 Wi-Fi 下对方用浏览器打开 Material Design 2 离线网页即可上传下载文件与文字，无需安装 App。
+    link: /guide/web
+    linkText: 了解网页互传
   - icon: 🔳
     title: 动态二维码
     details: 屏幕循环播放二维码流，相机逐帧解调。喷泉码抗丢帧，兼容光传输线格式 v3，无需网络与配对。
@@ -57,7 +57,8 @@ features:
 没有互联网、没有账号、没有云端。NekoShare 把各种「土法」与「极客」传输都做成了独立分栏：
 
 - 距离最近？用 **NFC 贴贴** 或 **互传联盟**。
-- 没有 NFC？用 **声波** 或 **图片传真** 让扬声器说给麦克风听。
+- 没有 NFC？用 **声波** 让扬声器说给麦克风听。
+- 对方不想装 App？用 **网页互传**，浏览器打开就能传。
 - 只想用相机看一眼？用 **动态二维码**。
 - 两台设备在同一个 Wi-Fi？用 **局域网**，还能和 LocalSend 互通。
 - 想选个顺手的？先去 [传输模式一览](/guide/introduction) 看看各自适合什么。

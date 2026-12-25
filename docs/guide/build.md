@@ -64,7 +64,7 @@ npm run docs:preview  # 预览构建产物
 ```
 app/src/main/java/io/github/youzixstar/tietie/
 ├── audio/        # 4-FSK 声波传输
-├── imagefax/     # OFDM + RS 图片传真
+├── webshare/     # 本地 HTTP 服务器与网页互传
 ├── qrxfer/       # 动态二维码（光传输线格式 v3）
 ├── lansend/      # LocalSend 协议 v2.2（mDNS + mTLS + HTTP）
 ├── mutualshare/  # 互传联盟 MTA / CatShare v1
@@ -73,6 +73,7 @@ app/src/main/java/io/github/youzixstar/tietie/
 ├── MainActivity.kt
 ├── Store.kt
 └── ...
+app/src/main/assets/web/index.html  # 网页互传的 Material Design 2 离线页面
 docs/             # VitePress 文档站（本页所在位置）
 ```
 

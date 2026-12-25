@@ -4,7 +4,7 @@ title: NekoShare 是什么
 
 # NekoShare 是什么
 
-NekoShare（早期叫 TieTie / 贴贴）是一台 Android 手机上的文件传输工具箱：两台设备靠近即可交换文字与文件，并把 NFC、声波、图片传真、动态二维码、局域网、互传联盟这些信道做成独立分栏。
+NekoShare（早期叫 TieTie / 贴贴）是一台 Android 手机上的文件传输工具箱：两台设备靠近即可交换文字与文件，并把 NFC、声波、网页互传、动态二维码、局域网、互传联盟这些信道做成独立分栏。
 
 - **不联网也能用**：除「检查更新」与「关于」外，所有传输都在本机、局域网或点对点连接内完成。
 - **不注册、不上传**：没有账号、没有云端。
@@ -17,7 +17,7 @@ NekoShare（早期叫 TieTie / 贴贴）是一台 Android 手机上的文件传�
 | --- | --- | --- | --- |
 | [NFC 贴贴](/guide/nfc) | ISO-DEP / HCE（NFC） | 短文字、任意大小文件（分片，多次贴贴续传） | NekoShare |
 | [声波传输](/guide/audio) | 4-FSK 声波（扬声器 → 麦克风） | 小段文字、小文件 | NekoShare |
-| [图片传真](/guide/image) | OFDM 声波 | 一张图片 | NekoShare |
+| [网页互传](/guide/web) | 本地 HTTP 服务 + 浏览器 | 同一 Wi-Fi 下的文件与文字 | 对方只需浏览器，无需安装 App |
 | [动态二维码](/guide/qr) | 屏幕 → 相机 | 文字、中小文件 | NekoShare，或兼容光传输线格式 v3 的接收端 |
 | [局域网](/guide/lan) | Wi-Fi 局域网 + LocalSend v2.2 | 同一 Wi-Fi 下的大文件与文字 | NekoShare 或官方 LocalSend |
 | [互传联盟](/guide/mta) | BLE + Wi-Fi Direct + TLS | 与系统「互传」互通的文字与文件 | 支持互传联盟的手机系统「互传」（实验性） |
@@ -40,6 +40,7 @@ NekoShare（早期叫 TieTie / 贴贴）是一台 Android 手机上的文件传�
 | 系统版本 | Android 7.0（API 24）及以上，targetSdk 37 |
 | 硬件 | NFC、麦克风、相机、BLE、Wi-Fi Direct 均为可选特性 |
 | 与官方客户端互通 | LocalSend 协议 v2.2；光传输线格式 v3（decimen.app）；互传联盟 MTA / CatShare v1（实验性） |
+| 浏览器互传 | 本地 HTTP 网页，Material Design 2 离线页面，任何现代浏览器均可访问 |
 | 签名 | v0.5.6 起使用私有发布签名，只从 GitHub Releases 下载安装包 |
 
 ## 致谢

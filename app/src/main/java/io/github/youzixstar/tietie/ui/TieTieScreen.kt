@@ -105,8 +105,8 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Computer
 import top.yukonga.miuix.kmp.icon.symbol.File
-import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.Scan
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.More
@@ -118,13 +118,11 @@ import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-import org.audiofax.core.Profiles
 import java.io.File
 import java.util.Locale
 import io.github.youzixstar.tietie.AudioRole
 import io.github.youzixstar.tietie.BuildConfig
 import io.github.youzixstar.tietie.HistoryEntry
-import io.github.youzixstar.tietie.ImageFaxRole
 import io.github.youzixstar.tietie.HistoryKind
 import io.github.youzixstar.tietie.LanRole
 import io.github.youzixstar.tietie.NfcIssue
@@ -189,7 +187,7 @@ fun TieTieApp(
     onMonetChange: (Boolean) -> Unit,
     onAudioRoleChange: (AudioRole) -> Unit,
     onAudioToggle: () -> Unit,
-    imageFaxActions: ImageFaxActions,
+    webActions: WebActions,
     qrActions: QrActions,
     lanActions: LanActions,
     mtaActions: LanActions,
@@ -240,7 +238,7 @@ fun TieTieApp(
                     .layerBackdropIfAvailable(pageBackdrop),
                 onBack = {
                     if (state.audio.running) onAudioToggle()
-                    if (state.imageFax.running) imageFaxActions.onToggle()
+                    if (state.web.running) webActions.onToggle()
                     if (state.qr.running) qrActions.onToggle()
                     if (state.lan.running) lanActions.onToggle()
                     if (state.mta.running) mtaActions.onToggle()
@@ -272,7 +270,7 @@ fun TieTieApp(
                         onDismissNfcHelp = onDismissNfcHelp,
                         onAudioRoleChange = onAudioRoleChange,
                         onAudioToggle = onAudioToggle,
-                        imageFaxActions = imageFaxActions,
+                        webActions = webActions,
                         qrActions = qrActions,
                         lanActions = lanActions,
                         mtaActions = mtaActions,
@@ -343,53 +341,6 @@ fun TieTieApp(
                                             onClick = { showCustomChunkDialog = true },
                                         ),
                                     ),
-                                ),
-                            )
-                        }
-                        if (transferMode == TransferMode.IMAGE && state.imageFax.role == ImageFaxRole.SEND) {
-                            val fax = state.imageFax
-                            val faxEditable = !fax.running && !fax.preparing
-                            val profile = Profiles.byId(fax.profileId)
-                            add(
-                                DropdownItem(
-                                    text = "传输档位",
-                                    summary = "P${profile.id} · ${
-                                        String.format(Locale.US, "%.1f kbps", profile.kbps())
-                                    }",
-                                    enabled = faxEditable,
-                                    children = Profiles.ALL.map { p ->
-                                        DropdownItem(
-                                            text = "P${p.id}",
-                                            summary = p.name.substringAfter(" · "),
-                                            selected = fax.profileId == p.id,
-                                            enabled = faxEditable,
-                                            onClick = { imageFaxActions.onProfileChange(p.id) },
-                                        )
-                                    },
-                                ),
-                            )
-                            add(
-                                DropdownItem(
-                                    text = "灰度",
-                                    summary = if (fax.gray) "开 · JPEG 更小" else "关",
-                                    selected = fax.gray,
-                                    enabled = faxEditable,
-                                    onClick = { imageFaxActions.onGrayChange(!fax.gray) },
-                                ),
-                            )
-                            add(
-                                DropdownItem(
-                                    text = "最大边长",
-                                    summary = "${fax.maxDim} px",
-                                    enabled = faxEditable,
-                                    children = listOf(800, 1024, 1280, 1600).map { dim ->
-                                        DropdownItem(
-                                            text = "$dim px",
-                                            selected = fax.maxDim == dim,
-                                            enabled = faxEditable,
-                                            onClick = { imageFaxActions.onMaxDimChange(dim) },
-                                        )
-                                    },
                                 ),
                             )
                         }
@@ -487,7 +438,7 @@ fun TieTieApp(
     }
 }
 
-private enum class TransferMode { NFC, AUDIO, IMAGE, QR, LAN, MTA }
+private enum class TransferMode { NFC, AUDIO, WEB, QR, LAN, MTA }
 
 private val NfcNavIcon: ImageVector by lazy {
     ImageVector.Builder(
@@ -531,7 +482,7 @@ private fun TieTieMainScreen(
     onDismissNfcHelp: () -> Unit,
     onAudioRoleChange: (AudioRole) -> Unit,
     onAudioToggle: () -> Unit,
-    imageFaxActions: ImageFaxActions,
+    webActions: WebActions,
     qrActions: QrActions,
     lanActions: LanActions,
     mtaActions: LanActions,
@@ -545,8 +496,8 @@ private fun TieTieMainScreen(
     val fileListState = rememberLazyListState()
     val audioSendListState = rememberLazyListState()
     val audioReceiveListState = rememberLazyListState()
-    val imageSendListState = rememberLazyListState()
-    val imageReceiveListState = rememberLazyListState()
+    val webSendListState = rememberLazyListState()
+    val webReceiveListState = rememberLazyListState()
     val qrSendListState = rememberLazyListState()
     val qrReceiveListState = rememberLazyListState()
     val lanSendListState = rememberLazyListState()
@@ -561,8 +512,8 @@ private fun TieTieMainScreen(
         initialPage = if (state.audio.role == AudioRole.RECEIVE) 1 else 0,
         pageCount = { 2 },
     )
-    val imagePagerState = rememberPagerState(
-        initialPage = if (state.imageFax.role == ImageFaxRole.RECEIVE) 1 else 0,
+    val webPagerState = rememberPagerState(
+        initialPage = if (state.web.role == LanRole.RECEIVE) 1 else 0,
         pageCount = { 2 },
     )
     val qrPagerState = rememberPagerState(
@@ -590,7 +541,6 @@ private fun TieTieMainScreen(
         OutboxMode.FILE -> state.outgoingFile != null && !state.outgoingFile.completed
     }
 
-    val imageFax = state.imageFax
     val qr = state.qr
     val lan = state.lan
     val mta = state.mta
@@ -603,10 +553,12 @@ private fun TieTieMainScreen(
         OutboxMode.FILE -> state.outgoingFile != null && !state.outgoingFile.completed
     }
     val canSendMta = canSendLan
+    val canSendWeb = canSendLan
+    val web = state.web
     val activePager = when (transferMode) {
         TransferMode.NFC -> nfcPagerState
         TransferMode.AUDIO -> audioPagerState
-        TransferMode.IMAGE -> imagePagerState
+        TransferMode.WEB -> webPagerState
         TransferMode.QR -> qrPagerState
         TransferMode.LAN -> lanPagerState
         TransferMode.MTA -> mtaPagerState
@@ -615,7 +567,7 @@ private fun TieTieMainScreen(
         transferMode,
         nfcPagerState,
         audioPagerState,
-        imagePagerState,
+        webPagerState,
         qrPagerState,
         lanPagerState,
         mtaPagerState,
@@ -623,8 +575,8 @@ private fun TieTieMainScreen(
         fileListState,
         audioSendListState,
         audioReceiveListState,
-        imageSendListState,
-        imageReceiveListState,
+        webSendListState,
+        webReceiveListState,
         qrSendListState,
         qrReceiveListState,
         lanSendListState,
@@ -639,8 +591,8 @@ private fun TieTieMainScreen(
                 transferMode == TransferMode.NFC -> fileListState
                 transferMode == TransferMode.AUDIO && audioPagerState.currentPage == 0 -> audioSendListState
                 transferMode == TransferMode.AUDIO -> audioReceiveListState
-                transferMode == TransferMode.IMAGE && imagePagerState.currentPage == 0 -> imageSendListState
-                transferMode == TransferMode.IMAGE -> imageReceiveListState
+                transferMode == TransferMode.WEB && webPagerState.currentPage == 0 -> webSendListState
+                transferMode == TransferMode.WEB -> webReceiveListState
                 transferMode == TransferMode.QR && qrPagerState.currentPage == 0 -> qrSendListState
                 transferMode == TransferMode.QR -> qrReceiveListState
                 transferMode == TransferMode.LAN && lanPagerState.currentPage == 0 -> lanSendListState
@@ -668,9 +620,9 @@ private fun TieTieMainScreen(
             if (page == 1) focusManager.clearFocus()
         }
     }
-    LaunchedEffect(imagePagerState) {
-        snapshotFlow { imagePagerState.settledPage }.collect { page ->
-            imageFaxActions.onRoleChange(if (page == 1) ImageFaxRole.RECEIVE else ImageFaxRole.SEND)
+    LaunchedEffect(webPagerState) {
+        snapshotFlow { webPagerState.settledPage }.collect { page ->
+            webActions.onRoleChange(if (page == 1) LanRole.RECEIVE else LanRole.SEND)
             if (page == 1) focusManager.clearFocus()
         }
     }
@@ -705,10 +657,10 @@ private fun TieTieMainScreen(
         onDispose { mtaActions.onTabActive(false) }
     }
 
-    // 音频 / 图片 / 二维码 / 局域网 / 互传模式下按返回键先回到 NFC 模式，而不是直接退出。
+    // 音频 / 网页 / 二维码 / 局域网 / 互传模式下按返回键先回到 NFC 模式，而不是直接退出。
     BackHandler(enabled = transferMode != TransferMode.NFC) {
         if (audio.running) onAudioToggle()
-        if (imageFax.running) imageFaxActions.onToggle()
+        if (web.running) webActions.onToggle()
         if (qr.running) qrActions.onToggle()
         if (lan.running) lanActions.onToggle()
         if (mta.running) mtaActions.onToggle()
@@ -726,7 +678,7 @@ private fun TieTieMainScreen(
                 title = when (transferMode) {
                     TransferMode.NFC -> "NekoShare"
                     TransferMode.AUDIO -> "声波传输"
-                    TransferMode.IMAGE -> "图片传真"
+                    TransferMode.WEB -> "网页互传"
                     TransferMode.QR -> "二维码"
                     TransferMode.LAN -> "局域网"
                     TransferMode.MTA -> "互传联盟"
@@ -762,7 +714,7 @@ private fun TieTieMainScreen(
                 bottomContent = {
                     val tabs = when (transferMode) {
                         TransferMode.NFC -> listOf("文字", "文件")
-                        TransferMode.AUDIO, TransferMode.IMAGE, TransferMode.QR, TransferMode.LAN, TransferMode.MTA -> listOf("发送", "接收")
+                        TransferMode.AUDIO, TransferMode.WEB, TransferMode.QR, TransferMode.LAN, TransferMode.MTA -> listOf("发送", "接收")
                     }
                     val onSelectTab: (Int) -> Unit = { index ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -779,12 +731,10 @@ private fun TieTieMainScreen(
                                 onAudioRoleChange(if (index == 1) AudioRole.RECEIVE else AudioRole.SEND)
                             }
 
-                            TransferMode.IMAGE -> if (!imageFax.running) {
+                            TransferMode.WEB -> if (!web.running) {
                                 if (index == 1) focusManager.clearFocus()
-                                scope.launch { imagePagerState.animateScrollToPage(index) }
-                                imageFaxActions.onRoleChange(
-                                    if (index == 1) ImageFaxRole.RECEIVE else ImageFaxRole.SEND,
-                                )
+                                scope.launch { webPagerState.animateScrollToPage(index) }
+                                webActions.onRoleChange(if (index == 1) LanRole.RECEIVE else LanRole.SEND)
                             }
 
                             TransferMode.QR -> if (!qr.running) {
@@ -856,15 +806,13 @@ private fun TieTieMainScreen(
                         onToggle = onAudioToggle,
                     )
 
-                    TransferMode.IMAGE -> ImageFaxActionBar(
-                        role = imageFax.role,
-                        running = imageFax.running,
-                        enabled = imageFax.running ||
-                            imageFax.role == ImageFaxRole.RECEIVE ||
-                            (imageFax.imagePreviewPath != null && !imageFax.preparing),
+                    TransferMode.WEB -> LanActionBar(
+                        role = web.role,
+                        running = web.running,
+                        enabled = web.running || web.role == LanRole.RECEIVE || canSendWeb,
                         style = glassStyle,
                         backdrop = contentBackdrop,
-                        onToggle = imageFaxActions.onToggle,
+                        onToggle = webActions.onToggle,
                     )
 
                     TransferMode.QR -> QrActionBar(
@@ -903,7 +851,7 @@ private fun TieTieMainScreen(
                     onSelect = { target ->
                         if (target != transferMode) {
                             if (audio.running && target != TransferMode.AUDIO) onAudioToggle()
-                            if (imageFax.running && target != TransferMode.IMAGE) imageFaxActions.onToggle()
+                            if (web.running && target != TransferMode.WEB) webActions.onToggle()
                             if (qr.running && target != TransferMode.QR) qrActions.onToggle()
                             if (lan.running && target != TransferMode.LAN) lanActions.onToggle()
                             if (mta.running && target != TransferMode.MTA) mtaActions.onToggle()
@@ -1012,26 +960,41 @@ private fun TieTieMainScreen(
                     }
                 }
 
-                TransferMode.IMAGE -> HorizontalPager(
-                    state = imagePagerState,
-                    userScrollEnabled = !imageFax.running,
+                TransferMode.WEB -> HorizontalPager(
+                    state = webPagerState,
+                    userScrollEnabled = !web.running,
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
                     if (page == 0) {
-                        ImageFaxSendPage(
+                        WebSendPage(
                             state = state,
-                            listState = imageSendListState,
+                            listState = webSendListState,
                             scrollBehavior = scrollBehavior,
                             innerPadding = innerPadding,
-                            actions = imageFaxActions,
+                            outboxBytes = outboxBytes,
+                            backdrop = contentBackdrop,
+                            glassStyle = glassStyle,
+                            actions = webActions,
+                            webState = web,
+                            onOutboxTextChange = onOutboxTextChange,
+                            onModeSelected = onModeSelected,
+                            onPickFile = onPickFile,
+                            onClearOutgoingFile = onClearOutgoingFile,
+                            onRestartOutgoingFile = onRestartOutgoingFile,
+                            onCopyUrl = onCopyText,
                         )
                     } else {
-                        ImageFaxReceivePage(
+                        WebReceivePage(
                             state = state,
-                            listState = imageReceiveListState,
+                            listState = webReceiveListState,
                             scrollBehavior = scrollBehavior,
                             innerPadding = innerPadding,
-                            actions = imageFaxActions,
+                            webState = web,
+                            onShowClearDialog = { showClearDialog = true },
+                            onOpenFile = onOpenFile,
+                            onShareFile = onShareFile,
+                            onCopyText = onCopyText,
+                            onCopyUrl = onCopyText,
                         )
                     }
                 }
@@ -1163,7 +1126,7 @@ private fun TransferModeBar(
     val selected = when (mode) {
         TransferMode.NFC -> 0
         TransferMode.AUDIO -> 1
-        TransferMode.IMAGE -> 2
+        TransferMode.WEB -> 2
         TransferMode.QR -> 3
         TransferMode.LAN -> 4
         TransferMode.MTA -> 5
@@ -1171,7 +1134,7 @@ private fun TransferModeBar(
     val onSelectIndex: (Int) -> Unit = { index ->
         val target = when (index) {
             1 -> TransferMode.AUDIO
-            2 -> TransferMode.IMAGE
+            2 -> TransferMode.WEB
             3 -> TransferMode.QR
             4 -> TransferMode.LAN
             5 -> TransferMode.MTA
@@ -1196,9 +1159,9 @@ private fun TransferModeBar(
                     contentDescription = "音频传输",
                 ),
                 GlassNavigationItem(
-                    icon = MiuixIcons.Symbol.Image.toImageVector(),
-                    label = "图片",
-                    contentDescription = "图片传真",
+                    icon = MiuixIcons.Symbol.Computer.toImageVector(),
+                    label = "网页",
+                    contentDescription = "网页互传",
                 ),
                 GlassNavigationItem(
                     icon = MiuixIcons.Symbol.Scan.toImageVector(),
@@ -1241,8 +1204,8 @@ private fun TransferModeBar(
             NavigationBarItem(
                 selected = selected == 2,
                 onClick = { onSelectIndex(2) },
-                icon = MiuixIcons.Symbol.Image.toImageVector(),
-                label = "图片",
+                icon = MiuixIcons.Symbol.Computer.toImageVector(),
+                label = "网页",
             )
             NavigationBarItem(
                 selected = selected == 3,

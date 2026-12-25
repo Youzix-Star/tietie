@@ -33,44 +33,6 @@ data class AudioUiState(
     val retries: Int = 0,
 )
 
-/** Which side of the OFDM image fax this phone plays. */
-enum class ImageFaxRole(val key: String) {
-    SEND("send"),
-    RECEIVE("receive");
-
-    companion object {
-        fun fromKey(key: String?): ImageFaxRole = if (key == RECEIVE.key) RECEIVE else SEND
-    }
-}
-
-data class ImageFaxUiState(
-    val role: ImageFaxRole = ImageFaxRole.SEND,
-    val running: Boolean = false,
-    val statusText: String = "",
-    val statusTone: StatusTone = StatusTone.NEUTRAL,
-    val progress: Float = 0f,
-    val progressText: String = "",
-    val profileId: Int = 2,
-    val gray: Boolean = true,
-    val maxDim: Int = 1280,
-    val imageName: String = "",
-    val preparing: Boolean = false,
-    val imagePreviewPath: String? = null,
-    val imagePreviewRev: Int = 0,
-    val imageWidth: Int = 0,
-    val imageHeight: Int = 0,
-    val jpegBytes: Int = 0,
-    val durationMs: Int = 0,
-    val receivedPreviewPath: String? = null,
-    val receivedPreviewRev: Int = 0,
-    val receivedWidth: Int = 0,
-    val receivedHeight: Int = 0,
-    val receivedProfile: String = "",
-    val receivedInfo: String = "",
-    val receivedCrcOk: Boolean = false,
-    val receivedCanSave: Boolean = false,
-)
-
 /** Which side of the dynamic-QR (screen to camera) link this phone plays. */
 enum class QrRole(val key: String) {
     SEND("send"),
@@ -156,6 +118,30 @@ data class LanUiState(
     val speedCandles: List<SpeedCandle> = emptyList(),
 )
 
+/** Local web page file transfer (browser <-> this phone over HTTP). */
+data class WebUiState(
+    val role: LanRole = LanRole.SEND,
+    val running: Boolean = false,
+    val statusText: String = "",
+    val statusTone: StatusTone = StatusTone.NEUTRAL,
+    /** Browser-openable addresses such as http://192.168.1.2:8080 while the server is running. */
+    val urls: List<String> = emptyList(),
+    val port: Int = 0,
+    val localAlias: String = "",
+    val transferName: String = "",
+    val transferBytes: Long = 0L,
+    val transferTotal: Long = 0L,
+    val progress: Float = 0f,
+    val progressText: String = "",
+    val elapsedMs: Long = 0L,
+    val speedKbPerSec: Float = 0f,
+    val peerName: String = "",
+    val filesDone: Int = 0,
+    val filesTotal: Int = 0,
+    /** Per-second OHLC speed history (KB/s) shown as a candlestick preview. */
+    val speedCandles: List<SpeedCandle> = emptyList(),
+)
+
 data class TieTieUiState(
     val statusText: String = "",
     val statusTone: StatusTone = StatusTone.NEUTRAL,
@@ -174,8 +160,8 @@ data class TieTieUiState(
     val autoUpdate: Boolean = true,
     val monet: Boolean = true,
     val audio: AudioUiState = AudioUiState(),
-    val imageFax: ImageFaxUiState = ImageFaxUiState(),
     val qr: QrUiState = QrUiState(),
     val lan: LanUiState = LanUiState(),
     val mta: LanUiState = LanUiState(),
+    val web: WebUiState = WebUiState(),
 )

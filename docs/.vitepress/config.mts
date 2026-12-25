@@ -42,7 +42,7 @@ export default defineConfig({
           items: [
             { text: 'NFC 贴贴', link: '/guide/nfc' },
             { text: '声波传输（音频）', link: '/guide/audio' },
-            { text: '图片传真', link: '/guide/image' },
+            { text: '网页互传（HTTP Server）', link: '/guide/web' },
             { text: '动态二维码', link: '/guide/qr' },
             { text: '局域网（LocalSend）', link: '/guide/lan' },
             { text: '互传联盟（MTA）', link: '/guide/mta' },
