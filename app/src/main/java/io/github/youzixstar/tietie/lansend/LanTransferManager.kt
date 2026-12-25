@@ -20,6 +20,9 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.util.Collections
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -74,6 +77,9 @@ class LanTransferManager(
     private var port = LS_DEFAULT_PORT
     private var alias: String = defaultAlias()
     private var announceFuture: ScheduledFuture<*>? = null
+    private var serverUsesTls = false
+    private var linkShare: LinkShareProvider? = null
+    private var pendingDownloadId: String? = null
 
     private val executor = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "tietie-lansend").apply { isDaemon = true }
@@ -193,9 +199,15 @@ class LanTransferManager(
         deviceMap.clear()
         lastRegisterAt.clear()
         resetReceiveTrackingLocked()
+        linkShare = null
+        pendingDownloadId = null
         state = state.copy(
             running = false,
             discovering = true,
+            httpsEnabled = store.isLanHttps(),
+            checksumEnabled = store.isLanChecksum(),
+            linkShareUrl = "",
+            linkShareName = "",
             devices = emptyList(),
             selectedId = null,
             localAlias = alias,
@@ -236,7 +248,11 @@ class LanTransferManager(
             }
             val cl = LocalSendClient(id)
             val serverInstance = LocalSendServer(tmpDir, serverListener)
-            val boundPort = serverInstance.start(LS_DEFAULT_PORT)
+            val useTls = store.isLanHttps()
+            val boundPort = serverInstance.start(
+                LS_DEFAULT_PORT,
+                tlsIdentity = if (useTls) id else null,
+            )
             srv = serverInstance
             val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
             lockObj = try {
@@ -258,12 +274,14 @@ class LanTransferManager(
             synchronized(lock) {
                 if (gen == runtimeGen && runtimeStarted) {
                     server = serverInstance
+                    serverUsesTls = useTls
                     port = boundPort
                     client = cl
                     multicastLock = lockObj
                     discovery = if (discoveryOk) discoveryInstance else null
                     state = state.copy(
                         localAlias = alias,
+                        httpsEnabled = useTls,
                         discovering = discoveryOk,
                         statusText = when {
                             !discoveryOk -> "无法在局域网发现设备"
@@ -344,6 +362,9 @@ class LanTransferManager(
             activeConn = null
             identity = null
             client = null
+            serverUsesTls = false
+            linkShare = null
+            pendingDownloadId = null
             resetReceiveTrackingLocked()
             deviceMap.clear()
             lastRegisterAt.clear()
@@ -352,6 +373,8 @@ class LanTransferManager(
                 discovering = false,
                 devices = emptyList(),
                 selectedId = null,
+                linkShareUrl = "",
+                linkShareName = "",
                 transferName = "",
                 transferBytes = 0L,
                 transferTotal = 0L,
@@ -445,6 +468,7 @@ class LanTransferManager(
                             val updated = existing.copy(
                                 alias = response.alias.trim().ifBlank { existing.alias },
                                 model = response.deviceModel?.trim()?.takeIf { it.isNotEmpty() } ?: existing.model,
+                                download = response.download,
                             )
                             if (updated != existing) {
                                 deviceMap[id] = updated
@@ -474,6 +498,7 @@ class LanTransferManager(
             port = resolvedPort,
             protocol = protocol,
             fingerprint = info.fingerprint,
+            download = info.download,
         )
         if (device == existing) return
         deviceMap[id] = device
@@ -498,8 +523,8 @@ class LanTransferManager(
             deviceType = "mobile",
             fingerprint = identity?.fingerprint ?: "",
             port = port,
-            protocol = "http",
-            download = false,
+            protocol = if (serverUsesTls) "https" else "http",
+            download = linkShare != null,
             announce = null,
         )
     }
@@ -508,6 +533,8 @@ class LanTransferManager(
 
     private val serverListener = object : LocalSendServerListener {
         override fun localInfo(): LocalSendDeviceInfo = synchronized(lock) { localInfoLocked() }
+
+        override fun linkShareProvider(): LinkShareProvider? = synchronized(lock) { linkShare }
 
         override fun isReceiving(): Boolean = synchronized(lock) {
             runtimeStarted && state.role == LanRole.RECEIVE && state.running
@@ -796,23 +823,464 @@ class LanTransferManager(
     fun submitPin(pin: String) {
         val cleaned = pin.trim()
         if (cleaned.isEmpty()) return
+        var downloadId: String? = null
         val allowed = synchronized(lock) {
             if (state.running || !state.pinRequired) {
                 false
             } else {
+                downloadId = pendingDownloadId
+                pendingDownloadId = null
                 state = state.copy(pinRequired = false, pinError = false)
                 emit(state)
                 true
             }
         }
-        if (allowed) startSendTransfer(cleaned)
+        if (!allowed) return
+        val targetId = downloadId
+        if (targetId != null) {
+            val device = synchronized(lock) { deviceMap[targetId] }
+            if (device != null) startDownloadTransfer(device, cleaned)
+        } else {
+            startSendTransfer(cleaned)
+        }
     }
 
     fun dismissPin() {
         synchronized(lock) {
             if (state.running || !state.pinRequired) return
+            pendingDownloadId = null
             state = state.copy(pinRequired = false, pinError = false, statusText = "", statusTone = StatusTone.NEUTRAL)
             emit(state)
+        }
+    }
+
+    /** Toggles the LocalSend receiver's HTTPS listener; restarts the runtime when active. */
+    fun setHttps(enabled: Boolean) {
+        if (store.isLanHttps() == enabled) return
+        store.setLanHttps(enabled)
+        val restart = synchronized(lock) {
+            state = state.copy(httpsEnabled = enabled)
+            emit(state)
+            runtimeStarted
+        }
+        if (restart) {
+            stopRuntime()
+            reconcile()
+        }
+    }
+
+    fun setChecksum(enabled: Boolean) {
+        if (store.isLanChecksum() == enabled) return
+        store.setLanChecksum(enabled)
+        synchronized(lock) {
+            state = state.copy(checksumEnabled = enabled)
+            emit(state)
+        }
+    }
+
+    /** Starts or stops sharing the current outbox over the reverse-download browser link. */
+    fun toggleLinkShare() {
+        var gen = 0
+        var announceNow = false
+        synchronized(lock) {
+            if (!runtimeStarted) {
+                state = state.copy(statusText = "正在准备…", statusTone = StatusTone.ACCENT)
+                emit(state)
+                return
+            }
+            if (linkShare != null) {
+                linkShare = null
+                state = state.copy(linkShareUrl = "", linkShareName = "")
+                emit(state)
+                gen = runtimeGen
+                announceNow = true
+            } else {
+                if (state.running) {
+                    state = state.copy(statusText = "先停止当前传输", statusTone = StatusTone.DANGER)
+                    emit(state)
+                    return
+                }
+                val share = buildOutboxShare()
+                if (share == null) {
+                    state = state.copy(statusText = "先选择文件或输入文字", statusTone = StatusTone.DANGER)
+                    emit(state)
+                    return
+                }
+                val ip = localIpv4() ?: "127.0.0.1"
+                val scheme = if (serverUsesTls) "https" else "http"
+                linkShare = share
+                val name = share.files().values.firstOrNull()?.fileName.orEmpty()
+                state = state.copy(
+                    linkShareUrl = "$scheme://$ip:$port/",
+                    linkShareName = name,
+                    statusText = "已开启链接分享",
+                    statusTone = StatusTone.ACCENT,
+                )
+                emit(state)
+                gen = runtimeGen
+                announceNow = true
+            }
+        }
+        if (announceNow) announce(gen)
+    }
+
+    private fun buildOutboxShare(): LinkShareProvider? {
+        val file = if (store.getOutboxMode() == OutboxMode.FILE) store.getOutgoingFile() else null
+        val text = if (file == null) store.getOutbox() else ""
+        return when {
+            file != null && file.totalSize > 0L -> {
+                val mime = runCatching { context.contentResolver.getType(file.uri.toUri()) }
+                    .getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "application/octet-stream"
+                OutboxLinkShare(
+                    fileId = UUID.randomUUID().toString(),
+                    meta = FileMeta(
+                        fileName = file.name,
+                        size = file.totalSize,
+                        fileType = mime,
+                    ),
+                    opener = {
+                        context.contentResolver.openInputStream(file.uri.toUri())
+                    },
+                )
+            }
+            text.isNotEmpty() -> {
+                val bytes = text.toByteArray(Charsets.UTF_8)
+                OutboxLinkShare(
+                    fileId = UUID.randomUUID().toString(),
+                    meta = FileMeta(
+                        fileName = "文字.txt",
+                        size = bytes.size.toLong(),
+                        fileType = "text/plain",
+                        preview = text.takeIf { bytes.size <= LS_MAX_MESSAGE_BYTES },
+                    ),
+                    opener = { ByteArrayInputStream(bytes) },
+                )
+            }
+            else -> null
+        }
+    }
+
+    private inner class OutboxLinkShare(
+        fileId: String,
+        private val meta: FileMeta,
+        private val opener: () -> InputStream?,
+    ) : LinkShareProvider {
+        private val id = fileId
+        private val files = mapOf(fileId to meta.copy(id = fileId))
+
+        override fun files(): Map<String, FileMeta> = files
+
+        override fun openFile(fileId: String): InputStream? = if (fileId == id) opener() else null
+    }
+
+    /** Pulls every file a `download=true` peer shares into local history. */
+    fun downloadSelected() {
+        val device = synchronized(lock) {
+            if (state.running || state.role != LanRole.SEND) return
+            if (!runtimeStarted || identity == null || client == null) {
+                state = state.copy(statusText = "正在准备…", statusTone = StatusTone.ACCENT)
+                emit(state)
+                return
+            }
+            val selected = state.selectedId?.let { deviceMap[it] }
+            if (selected == null) {
+                state = state.copy(statusText = "先选择设备", statusTone = StatusTone.DANGER)
+                emit(state)
+                return
+            }
+            if (!selected.download) {
+                state = state.copy(statusText = "对方未开启链接分享", statusTone = StatusTone.DANGER)
+                emit(state)
+                return
+            }
+            selected
+        }
+        startDownloadTransfer(device, null)
+    }
+
+    private fun startDownloadTransfer(device: LanDevice, pin: String?) {
+        var gen = 0
+        synchronized(lock) {
+            if (state.running || state.role != LanRole.SEND) return
+            if (!runtimeStarted || identity == null || client == null) return
+            sendCancelled = false
+            gen = ++sendGen
+            sendStartedAt = SystemClock.elapsedRealtime()
+            lastSendEmit = 0L
+            resetSpeedLocked()
+            state = state.copy(
+                running = true,
+                statusText = "正在请求 ${device.alias} 的分享…",
+                statusTone = StatusTone.ACCENT,
+                peerName = device.alias,
+                transferName = "",
+                transferBytes = 0L,
+                transferTotal = 0L,
+                progress = 0f,
+                progressText = "",
+                elapsedMs = 0L,
+                speedKbPerSec = 0f,
+                filesDone = 0,
+                filesTotal = 0,
+                pinRequired = false,
+                pinError = false,
+                speedCandles = emptyList(),
+            )
+            emit(state)
+        }
+        val target = LocalSendTarget(device.ip, device.port, device.protocol, device.fingerprint)
+        Thread({ runDownload(gen, device, target, pin) }, "tietie-lansend-download").apply {
+            isDaemon = true
+        }.start()
+    }
+
+    private fun runDownload(gen: Int, device: LanDevice, target: LocalSendTarget, pin: String?) {
+        val cl = synchronized(lock) {
+            if (gen != sendGen) return
+            client
+        } ?: return
+        val onConnection: (HttpURLConnection) -> Unit = { connection ->
+            synchronized(lock) { if (gen == sendGen) activeConn = connection }
+        }
+        var sessionId: String? = null
+        try {
+            when (val prepared = cl.prepareDownload(target, pin)) {
+                is PrepareDownloadResult.Ready -> {
+                    sessionId = prepared.sessionId
+                    val entries = prepared.files.values.toList()
+                    if (entries.isEmpty()) {
+                        finishDownloadError(gen, "对方没有可下载的文件")
+                        return
+                    }
+                    val total = entries.sumOf { it.size.coerceAtLeast(0L) }
+                    val label = if (entries.size == 1) {
+                        entries.first().fileName.ifBlank { "文件" }
+                    } else {
+                        "${entries.size} 个文件"
+                    }
+                    synchronized(lock) {
+                        if (gen != sendGen) return
+                        sendStartedAt = SystemClock.elapsedRealtime()
+                        lastSendEmit = 0L
+                        state = state.copy(
+                            statusText = "正在下载「$label」",
+                            transferName = label,
+                            transferTotal = total,
+                            filesTotal = entries.size,
+                        )
+                        emit(state)
+                    }
+                    var done = 0
+                    var base = 0L
+                    if (!tmpDir.exists()) tmpDir.mkdirs()
+                    for (file in entries) {
+                        if (isSendCancelled(gen)) return
+                        val tempFile = File(tmpDir, "ls-dl-${UUID.randomUUID().toString().take(8)}.part")
+                        val size = file.size.coerceAtLeast(0L)
+                        val result = cl.download(
+                            target = target,
+                            sessionId = sessionId,
+                            fileId = file.id,
+                            openSink = { tempFile.outputStream() },
+                            onProgress = { got -> onSendProgress(gen, base + got, total) },
+                            isCancelled = { isSendCancelled(gen) },
+                            onConnection = onConnection,
+                        )
+                        if (isSendCancelled(gen)) {
+                            tempFile.delete()
+                            return
+                        }
+                        when (result) {
+                            UploadResult.Done -> {
+                                val actual = tempFile.length()
+                                val badSize = size > 0L && actual != size
+                                val badHash = !file.sha256.isNullOrBlank() &&
+                                    runCatching { sha256OfStream(tempFile.inputStream()) }
+                                        .getOrNull()
+                                        ?.equals(file.sha256, ignoreCase = true) != true
+                                if (badSize || badHash) {
+                                    tempFile.delete()
+                                    finishDownloadError(gen, "校验失败")
+                                    return
+                                }
+                                val entry = store.receiveLanFile(tempFile, file.fileName.ifBlank { "file" })
+                                if (entry == null) {
+                                    tempFile.delete()
+                                    finishDownloadError(gen, "保存失败")
+                                    return
+                                }
+                                done++
+                                base += actual
+                                synchronized(lock) {
+                                    if (gen != sendGen) return
+                                    state = state.copy(filesDone = done)
+                                    emit(state)
+                                }
+                            }
+                            UploadResult.Cancelled -> {
+                                tempFile.delete()
+                                return
+                            }
+                            is UploadResult.Failed -> {
+                                tempFile.delete()
+                                finishDownloadError(gen, uploadErrorMessage(result.code))
+                                return
+                            }
+                        }
+                    }
+                    finishDownloadSuccess(gen, done, total)
+                }
+                is PrepareDownloadResult.PinRequired -> {
+                    synchronized(lock) {
+                        if (gen != sendGen) return
+                        activeConn = null
+                        resetSpeedLocked()
+                        pendingDownloadId = if (prepared.invalid) device.id else device.id
+                        state = state.copy(
+                            running = false,
+                            statusText = if (prepared.invalid) "PIN 错误" else "需要 PIN",
+                            statusTone = if (prepared.invalid) StatusTone.DANGER else StatusTone.ACCENT,
+                            progress = 0f,
+                            progressText = "",
+                            elapsedMs = 0L,
+                            speedKbPerSec = 0f,
+                            transferBytes = 0L,
+                            pinRequired = true,
+                            pinError = prepared.invalid,
+                            speedCandles = emptyList(),
+                        )
+                        emit(state)
+                    }
+                }
+                is PrepareDownloadResult.Failed -> finishDownloadError(
+                    gen,
+                    when (prepared.code) {
+                        401 -> "对方要求 PIN"
+                        403 -> "对方未开启链接分享"
+                        404 -> "对方不支持此协议"
+                        else -> "下载失败（${prepared.code}）"
+                    },
+                )
+            }
+        } catch (e: Exception) {
+            if (isSendCancelled(gen)) return
+            Logs.w(TAG, "download failed: ${e.javaClass.simpleName}: ${e.message}")
+            finishDownloadError(gen, "连接失败")
+        }
+    }
+
+    private fun finishDownloadSuccess(gen: Int, done: Int, total: Long) {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(lock) {
+            if (gen != sendGen || sendCancelled) return
+            activeConn = null
+            val elapsed = (now - sendStartedAt).coerceAtLeast(1L)
+            val speed = if (total > 0L) total / 1024f / (elapsed / 1000f) else 0f
+            val label = if (done == 1) state.transferName else "$done 个文件"
+            state = state.copy(
+                running = false,
+                statusText = if (done == 1) "已下载「$label」" else "已下载 $done 个文件",
+                statusTone = StatusTone.ACCENT,
+                transferBytes = total,
+                transferTotal = total,
+                progress = 1f,
+                elapsedMs = elapsed,
+                speedKbPerSec = speed,
+                progressText = "${formatElapsed(elapsed)} · ${formatLanSpeed(speed)}",
+                filesDone = done,
+                filesTotal = done,
+                speedCandles = sampleSpeedLocked(now, total, force = true),
+            )
+            emit(state)
+        }
+    }
+
+    private fun finishDownloadError(gen: Int, message: String) {
+        synchronized(lock) {
+            if (gen != sendGen || sendCancelled) return
+            activeConn = null
+            resetSpeedLocked()
+            state = state.copy(
+                running = false,
+                statusText = message,
+                statusTone = StatusTone.DANGER,
+                progress = 0f,
+                progressText = "",
+                elapsedMs = 0L,
+                speedKbPerSec = 0f,
+                transferBytes = 0L,
+                speedCandles = emptyList(),
+            )
+            emit(state)
+        }
+    }
+
+    /** Connects to a peer by manual IP / host:port / `#尾段` hashtag. */
+    fun connectManual(raw: String) {
+        val candidates = resolveManualCandidates(raw, localIpv4Prefixes())
+        if (candidates.isEmpty()) {
+            synchronized(lock) {
+                state = state.copy(statusText = "地址无效", statusTone = StatusTone.DANGER)
+                emit(state)
+            }
+            return
+        }
+        var gen = 0
+        val our: LocalSendDeviceInfo
+        synchronized(lock) {
+            if (!runtimeStarted || identity == null || client == null) {
+                state = state.copy(statusText = "正在准备…", statusTone = StatusTone.ACCENT)
+                emit(state)
+                return
+            }
+            gen = runtimeGen
+            state = state.copy(statusText = "正在连接…", statusTone = StatusTone.ACCENT)
+            emit(state)
+            our = localInfoLocked()
+        }
+        executor.execute {
+            val cl = synchronized(lock) {
+                if (gen == runtimeGen && runtimeStarted) client else null
+            } ?: return@execute
+            for (candidate in candidates) {
+                val protocols = listOfNotNull(candidate.protocolHint, "http", "https").distinct()
+                for (protocol in protocols) {
+                    val target = LocalSendTarget(candidate.host, candidate.port, protocol)
+                    val response = try {
+                        cl.register(target, our)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (response != null) {
+                        synchronized(lock) {
+                            if (gen != runtimeGen || !runtimeStarted) return@execute
+                            addDeviceLocked(
+                                candidate.host,
+                                response.copy(
+                                    port = candidate.port,
+                                    protocol = protocol,
+                                    announce = null,
+                                ),
+                            )
+                            val id = response.fingerprint.ifBlank { "${candidate.host}:${candidate.port}" }
+                            state = state.copy(
+                                selectedId = id,
+                                statusText = "已连接 ${response.alias.ifBlank { candidate.host }}",
+                                statusTone = StatusTone.ACCENT,
+                            )
+                            emit(state)
+                        }
+                        return@execute
+                    }
+                }
+            }
+            synchronized(lock) {
+                if (gen != runtimeGen || !runtimeStarted) return@execute
+                state = state.copy(statusText = "未找到设备", statusTone = StatusTone.DANGER)
+                emit(state)
+            }
         }
     }
 
@@ -1010,11 +1478,17 @@ class LanTransferManager(
             } ?: return@Thread
             val targetInfo = LocalSendTarget(target.ip, target.port, target.protocol, target.fingerprint)
             val fileId = UUID.randomUUID().toString()
+            val checksum = if (store.isLanChecksum()) {
+                runCatching { openPayload(payload)?.let { sha256OfStream(it) } }.getOrNull()
+            } else {
+                null
+            }
             val meta = FileMeta(
                 id = fileId,
                 fileName = payload.name,
                 size = payload.size,
                 fileType = payload.mime,
+                sha256 = checksum,
                 preview = payload.preview,
             )
             val request = PrepareUploadRequest(
@@ -1243,6 +1717,40 @@ class LanTransferManager(
         receiveStartedAt = 0L
         lastReceiveEmit = 0L
         resetSpeedLocked()
+    }
+}
+
+internal fun localIpv4(): String? = localIpv4Addresses().firstOrNull()
+
+private fun localIpv4Prefixes(): List<String> =
+    localIpv4Addresses().map { it.substringBeforeLast('.') }.distinct()
+
+private fun localIpv4Addresses(): List<String> {
+    val result = ArrayList<String>()
+    val interfaces = try {
+        NetworkInterface.getNetworkInterfaces()
+    } catch (_: Exception) {
+        null
+    } ?: return emptyList()
+    for (ni in Collections.list(interfaces)) {
+        try {
+            if (!ni.isUp || ni.isLoopback) continue
+            for (addr in Collections.list(ni.inetAddresses)) {
+                if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                    result.add(addr.hostAddress ?: continue)
+                }
+            }
+        } catch (_: Exception) {
+            // Skip interfaces that vanish while enumerating.
+        }
+    }
+    // Prefer private LAN ranges (192.168 / 10 / 172.16-31).
+    return result.sortedBy { ip ->
+        when {
+            ip.startsWith("192.168.") -> 0
+            ip.startsWith("10.") -> 1
+            else -> 2
+        }
     }
 }
 

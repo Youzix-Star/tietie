@@ -84,11 +84,16 @@ class LanActions(
     val onTabActive: (Boolean) -> Unit,
     val onPinSubmit: (String) -> Unit,
     val onPinDismiss: () -> Unit,
+    val onHttpsChange: (Boolean) -> Unit = {},
+    val onChecksumChange: (Boolean) -> Unit = {},
+    val onToggleLinkShare: () -> Unit = {},
+    val onDownloadSelected: () -> Unit = {},
+    val onManualConnect: (String) -> Unit = {},
 )
 
 /** Text overrides so the Mutual Transfer Alliance tab can reuse the LAN pages. */
 internal data class LanPageLabels(
-    val statusTitle: String = "局域网",
+    val statusTitle: String = "LocalSend",
     val emptySearching: String = "正在搜索附近设备…",
     val emptyHint: String = "未发现设备，请确认对方已开启局域网传输",
     val localTitle: String = "本机设备名",
@@ -96,7 +101,7 @@ internal data class LanPageLabels(
 )
 
 internal val MtaPageLabels = LanPageLabels(
-    statusTitle = "互传联盟",
+    statusTitle = "互传联盟（实验性）",
     emptySearching = "正在搜索附近设备…",
     emptyHint = "未发现设备，请确认对方已开启系统「互传」",
     localTitle = "本机设备名",
@@ -120,10 +125,12 @@ internal fun LanSendPage(
     onRestartOutgoingFile: () -> Unit,
     lanState: LanUiState = state.lan,
     labels: LanPageLabels = LanPageLabels(),
+    showLocalSendExtras: Boolean = true,
 ) {
     val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
     val lan = lanState
+    var showManualDialog by remember { mutableStateOf(false) }
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -147,7 +154,23 @@ internal fun LanSendPage(
                 labels = labels,
                 onSelect = actions.onSelectDevice,
                 onRefresh = actions.onRefresh,
+                onManual = if (showLocalSendExtras) {
+                    { showManualDialog = true }
+                } else {
+                    null
+                },
             )
+        }
+        if (showLocalSendExtras) {
+            val selected = lan.devices.firstOrNull { it.id == lan.selectedId }
+            if (selected != null && selected.download && !lan.running) {
+                item(key = "download-share") {
+                    LanDownloadCard(
+                        deviceName = selected.alias.ifEmpty { selected.ip },
+                        onDownload = actions.onDownloadSelected,
+                    )
+                }
+            }
         }
         if (lan.running || lan.transferTotal > 0L) {
             item(key = "metrics") {
@@ -198,6 +221,16 @@ internal fun LanSendPage(
             )
         }
     }
+    if (showManualDialog) {
+        LanManualConnectDialog(
+            backdrop = backdrop,
+            onDismiss = { showManualDialog = false },
+            onConfirm = { raw ->
+                showManualDialog = false
+                actions.onManualConnect(raw)
+            },
+        )
+    }
 }
 
 @Composable
@@ -212,6 +245,8 @@ internal fun LanReceivePage(
     onCopyText: (String) -> Unit,
     lanState: LanUiState = state.lan,
     labels: LanPageLabels = LanPageLabels(),
+    showLocalSendExtras: Boolean = true,
+    actions: LanActions? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     val lan = lanState
@@ -234,6 +269,15 @@ internal fun LanReceivePage(
         }
         item(key = "local") {
             LanLocalCard(lan, labels)
+        }
+        if (showLocalSendExtras && actions != null) {
+            item(key = "link-share") {
+                LanLinkShareCard(
+                    lan = lan,
+                    onToggle = actions.onToggleLinkShare,
+                    onCopy = onCopyText,
+                )
+            }
         }
         if (lan.elapsedMs > 0L || lan.transferTotal > 0L) {
             item(key = "metrics") {
@@ -361,6 +405,7 @@ private fun LanDevicesCard(
     labels: LanPageLabels = LanPageLabels(),
     onSelect: (String) -> Unit,
     onRefresh: () -> Unit,
+    onManual: (() -> Unit)? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     val haptic = LocalHapticFeedback.current
@@ -377,6 +422,14 @@ private fun LanDevicesCard(
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
                 )
+                if (onManual != null) {
+                    TextAction(
+                        text = "手动连接",
+                        onClick = onManual,
+                        color = colors.onSurfaceSecondary,
+                    )
+                    Spacer(Modifier.width(14.dp))
+                }
                 TextAction(
                     text = "刷新",
                     onClick = onRefresh,
@@ -433,6 +486,7 @@ private fun LanDevicesCard(
                                 val detail = listOf(
                                     device.model,
                                     if (device.ip.isNotBlank()) "${device.ip}:${device.port}" else "",
+                                    if (device.download) "可下载" else "",
                                 )
                                     .filter { it.isNotBlank() }
                                     .joinToString(" · ")
@@ -458,6 +512,150 @@ private fun LanDevicesCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanDownloadCard(deviceName: String, onDownload: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "对方已开启链接分享",
+                    style = MiuixTheme.textStyles.body1,
+                    color = colors.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = deviceName,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colors.onSurfaceSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TextAction(
+                text = "拉取文件",
+                onClick = onDownload,
+                color = colors.primary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LanLinkShareCard(
+    lan: LanUiState,
+    onToggle: () -> Unit,
+    onCopy: (String) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val active = lan.linkShareUrl.isNotEmpty()
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "链接分享",
+                    style = MiuixTheme.textStyles.subtitle,
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                TextAction(
+                    text = if (active) "停止" else "开启",
+                    onClick = onToggle,
+                    color = if (active) colors.error else colors.primary,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            if (active) {
+                Text(
+                    text = lan.linkShareUrl,
+                    style = MiuixTheme.textStyles.body2,
+                    color = colors.primary,
+                )
+                if (lan.linkShareName.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = lan.linkShareName,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colors.onSurfaceSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                TextAction(
+                    text = "复制链接",
+                    onClick = { onCopy(lan.linkShareUrl) },
+                    color = colors.onSurfaceSecondary,
+                )
+            } else {
+                Text(
+                    text = "用浏览器或 LocalSend 拉取当前文字 / 文件",
+                    style = MiuixTheme.textStyles.body2,
+                    color = colors.onSurfaceSecondary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+@Suppress("DEPRECATION") // TODO: Miuix 后续迁移 TextFieldState 重载
+private fun LanManualConnectDialog(
+    backdrop: Backdrop?,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var input by remember { mutableStateOf("") }
+    val trimmed = input.trim()
+    val valid = trimmed.isNotEmpty()
+    GlassDialog(
+        show = true,
+        onDismissRequest = onDismiss,
+        backdrop = backdrop,
+        title = "手动连接",
+        summary = "输入 IP、IP:端口 或 #编号（如 #23）",
+        onDismissFinished = onDismiss,
+    ) {
+        MiuixTextField(
+            value = input,
+            onValueChange = { input = it.take(64) },
+            modifier = Modifier.fillMaxWidth(),
+            label = "地址",
+            useLabelAsPlaceholder = true,
+            textStyle = MiuixTheme.textStyles.body1,
+            singleLine = true,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GlassDialogButton(
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(text = "取消", style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
+                onClick = { if (valid) onConfirm(trimmed) },
+                modifier = Modifier.weight(1f),
+                enabled = valid,
+                role = GlassDialogButtonRole.Primary,
+            ) {
+                Text(text = "连接", style = MiuixTheme.textStyles.button)
             }
         }
     }

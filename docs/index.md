@@ -4,7 +4,7 @@ layout: home
 hero:
   name: NekoShare
   text: 贴一下，传过去
-  tagline: Android 上的离线传输工具箱：NFC、声波、网页互传、二维码、局域网、互传联盟，总有一种信道能用。
+  tagline: Android 上的离线传输工具箱：NFC、声波、网页互传、二维码、LocalSend、互传联盟，总有一种信道能用。
   image:
     src: /logo.png
     alt: NekoShare
@@ -31,10 +31,10 @@ features:
     link: /guide/web
     linkText: 了解网页互传
   - icon: 📡
-    title: 局域网传输
+    title: LocalSend 传输
     details: 兼容 LocalSend v2.2，可与官方客户端在同一 Wi-Fi 互传。
     link: /guide/lan
-    linkText: 了解局域网传输
+    linkText: 了解 LocalSend
   - icon: 🔊
     title: 声波传输
     details: 4-FSK 声波调制，扬声器对着麦克风就能传短文字。
@@ -47,7 +47,7 @@ features:
     linkText: 了解动态二维码
   - icon: 🤝
     title: 更多模式
-    details: 互传联盟（对接系统互传）与实验性光通信都在「更多」页。
+    details: 实验性互传联盟（对接系统互传）与实验性光通信都在「更多」页。
     link: /guide/introduction
     linkText: 查看全部传输模式
 ---

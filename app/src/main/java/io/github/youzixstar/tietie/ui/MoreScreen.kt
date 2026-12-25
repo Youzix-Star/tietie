@@ -49,7 +49,7 @@ private val moreModes = listOf(
     MoreMode("一碰搭热点", "贴一下自动连热点", MiuixIcons.Symbol.Wlan.toImageVector(), TransferMode.HOTSPOT),
     MoreMode("声波传输", "4-FSK 声波", MiuixIcons.Symbol.SoundWave.toImageVector(), TransferMode.AUDIO),
     MoreMode("动态二维码", "屏幕对相机", MiuixIcons.Symbol.Scan.toImageVector(), TransferMode.QR),
-    MoreMode("互传联盟", "MTA / CatShare v1", MiuixIcons.Symbol.Share.toImageVector(), TransferMode.MTA),
+    MoreMode("互传联盟", "实验性 · MTA / CatShare v1", MiuixIcons.Symbol.Share.toImageVector(), TransferMode.MTA),
     MoreMode("光通信", "实验性 · 手电筒传文字", MiuixIcons.Symbol.Flashlight.toImageVector(), TransferMode.LIGHT),
 )
 

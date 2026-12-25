@@ -102,6 +102,8 @@ class Store private constructor(context: Context) {
         private const val KEY_CHUNK_KB = "chunk_kb"
         private const val KEY_AUTO_UPDATE = "auto_update"
         private const val KEY_MONET = "monet_colors"
+        private const val KEY_LAN_HTTPS = "lan_https"
+        private const val KEY_LAN_CHECKSUM = "lan_checksum"
         private const val KEY_HISTORY_DEFAULT = "[]"
         private const val TAG = "STORE"
 
@@ -178,6 +180,26 @@ class Store private constructor(context: Context) {
         if (isMonetEnabled() == enabled) return
         Logs.i(TAG, "monet colors -> $enabled")
         prefs.edit { putBoolean(KEY_MONET, enabled) }
+    }
+
+    /** Whether the LocalSend receiver serves HTTPS (self-signed cert + fingerprint pin). */
+    @Synchronized
+    fun isLanHttps(): Boolean = prefs.getBoolean(KEY_LAN_HTTPS, false)
+
+    @Synchronized
+    fun setLanHttps(enabled: Boolean) {
+        if (isLanHttps() == enabled) return
+        prefs.edit { putBoolean(KEY_LAN_HTTPS, enabled) }
+    }
+
+    /** Whether LocalSend uploads include a SHA-256 checksum in metadata (upstream 1.19 opt-in). */
+    @Synchronized
+    fun isLanChecksum(): Boolean = prefs.getBoolean(KEY_LAN_CHECKSUM, false)
+
+    @Synchronized
+    fun setLanChecksum(enabled: Boolean) {
+        if (isLanChecksum() == enabled) return
+        prefs.edit { putBoolean(KEY_LAN_CHECKSUM, enabled) }
     }
 
     @Synchronized

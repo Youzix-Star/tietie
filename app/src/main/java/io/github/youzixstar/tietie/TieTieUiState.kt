@@ -111,6 +111,7 @@ data class LanDevice(
     val port: Int,
     val protocol: String = "http",
     val fingerprint: String = "",
+    val download: Boolean = false,
 )
 
 data class LanUiState(
@@ -136,6 +137,13 @@ data class LanUiState(
     val filesTotal: Int = 0,
     /** Per-second OHLC speed history (KB/s) shown as a candlestick preview. */
     val speedCandles: List<SpeedCandle> = emptyList(),
+    /** LocalSend: receiver serves HTTPS when enabled. */
+    val httpsEnabled: Boolean = false,
+    /** LocalSend: attach SHA-256 to outgoing metadata. */
+    val checksumEnabled: Boolean = false,
+    /** LocalSend reverse download: non-empty browser URL while link sharing is active. */
+    val linkShareUrl: String = "",
+    val linkShareName: String = "",
 )
 
 /** Local web page file transfer (browser <-> this phone over HTTP). */

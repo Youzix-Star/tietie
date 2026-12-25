@@ -73,9 +73,112 @@ data class PrepareUploadResponse(
 )
 
 @Serializable
+data class PrepareDownloadResponse(
+    val info: LocalSendDeviceInfo,
+    val sessionId: String,
+    val files: Map<String, FileMeta>,
+)
+
+@Serializable
 data class ErrorResponse(
     val message: String? = null,
 )
+
+/** Content provider for LocalSend's reverse download API (sections 5.1–5.3). */
+interface LinkShareProvider {
+    fun files(): Map<String, FileMeta>
+    fun openFile(fileId: String): java.io.InputStream?
+}
+
+/** Streams an input into SHA-256 hex (uppercase, matching [sha256Hex]). */
+internal fun sha256OfStream(input: java.io.InputStream): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    input.use { stream ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            if (read > 0) digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().joinToString("") { String.format(java.util.Locale.US, "%02X", it.toInt() and 0xFF) }
+}
+
+internal data class ManualAddressCandidate(
+    val host: String,
+    val port: Int,
+    val protocolHint: String? = null,
+)
+
+/**
+ * Parses manual discovery input the way upstream LocalSend's address dialog does:
+ * a full IPv4/IPv6 address (with optional port or http(s):// prefix), or a `#尾段`
+ * hashtag like `#23` resolved against local `192.168.x` prefixes.
+ */
+internal fun resolveManualCandidates(
+    raw: String,
+    localPrefixes: Collection<String>,
+    defaultPort: Int = LS_DEFAULT_PORT,
+): List<ManualAddressCandidate> {
+    var text = raw.trim()
+    if (text.isEmpty()) return emptyList()
+    var hint: String? = null
+    when {
+        text.startsWith("https://", ignoreCase = true) -> {
+            hint = "https"
+            text = text.substring(8)
+        }
+        text.startsWith("http://", ignoreCase = true) -> {
+            hint = "http"
+            text = text.substring(7)
+        }
+    }
+    text = text.substringBefore('/').trim()
+
+    val hashtag = text.removePrefix("#")
+    if (hashtag.isNotEmpty() && hashtag.all { it.isDigit() } && (text.startsWith("#") || hashtag.length <= 3)) {
+        val last = hashtag.toIntOrNull() ?: return emptyList()
+        if (last !in 1..254) return emptyList()
+        return localPrefixes.map { it.trim().removeSuffix(".") }.filter { prefix ->
+            val parts = prefix.split('.')
+            parts.size == 3 && parts.all { p -> p.toIntOrNull() in 0..255 }
+        }.distinct().sorted().map { prefix -> ManualAddressCandidate("$prefix.$last", defaultPort, hint) }
+    }
+
+    val host: String
+    var port = defaultPort
+    if (text.startsWith("[")) {
+        val end = text.indexOf(']')
+        if (end < 0) return emptyList()
+        host = text.substring(1, end)
+        val rest = text.substring(end + 1)
+        if (rest.startsWith(":")) {
+            port = rest.substring(1).toIntOrNull() ?: return emptyList()
+        } else if (rest.isNotEmpty()) {
+            return emptyList()
+        }
+        if (!host.contains(':')) return emptyList()
+    } else if (text.count { it == ':' } == 1) {
+        val parts = text.split(':')
+        host = parts[0].trim()
+        port = parts[1].toIntOrNull() ?: return emptyList()
+        if (!isIpv4(host)) return emptyList()
+    } else if (isIpv4(text)) {
+        host = text
+    } else if (text.contains(':')) {
+        host = text.substringBefore('%')
+        if (!host.contains(':')) return emptyList()
+    } else {
+        return emptyList()
+    }
+    if (host.isEmpty() || port !in 1..65535) return emptyList()
+    return listOf(ManualAddressCandidate(host, port, hint))
+}
+
+private fun isIpv4(value: String): Boolean {
+    val parts = value.split('.')
+    return parts.size == 4 && parts.all { it.isNotEmpty() && it.length <= 3 && it.all(Char::isDigit) && it.toInt() in 0..255 }
+}
 
 /** A LocalSend text message request: a single small text file carrying an inline preview. */
 fun isMessageRequest(files: Collection<FileMeta>): FileMeta? {

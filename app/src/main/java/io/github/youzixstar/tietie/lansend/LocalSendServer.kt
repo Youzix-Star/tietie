@@ -24,6 +24,9 @@ import java.util.concurrent.Executors
 interface LocalSendServerListener {
     fun localInfo(): LocalSendDeviceInfo
 
+    /** Current reverse-download link share, or null when browser/download API is off. */
+    fun linkShareProvider(): LinkShareProvider? = null
+
     /** True only while this phone is in receive mode and accepting transfers. */
     fun isReceiving(): Boolean
 
@@ -88,15 +91,32 @@ class LocalSendServer(
     private var serverSocket: ServerSocket? = null
     private var session: ActiveSession? = null
 
+    /** Accepted reverse-download sessions (sessionId == client IP, as upstream). */
+    private val downloadSessions = ConcurrentHashMap.newKeySet<String>()
+
     val port: Int get() = serverSocket?.localPort ?: 0
 
-    /** Binds [preferredPort] or the next free port up to [attempts] tries, then serves. */
-    fun start(preferredPort: Int = LS_DEFAULT_PORT, attempts: Int = 12): Int {
+    /**
+     * Binds [preferredPort] or the next free port up to [attempts] tries, then serves.
+     * When [tlsIdentity] is given the listener is HTTPS with LocalSend's mTLS setup.
+     */
+    fun start(
+        preferredPort: Int = LS_DEFAULT_PORT,
+        attempts: Int = 12,
+        tlsIdentity: LocalSendIdentity? = null,
+    ): Int {
         var lastError: Exception? = null
         for (offset in 0 until attempts) {
             val candidate = if (preferredPort == 0) 0 else preferredPort + offset
-            val socket = ServerSocket()
+            val socket: ServerSocket = if (tlsIdentity != null) {
+                LocalSendTls.serverSocketFactory(tlsIdentity).createServerSocket()
+            } else {
+                ServerSocket()
+            }
             try {
+                if (socket is javax.net.ssl.SSLServerSocket) {
+                    socket.wantClientAuth = true
+                }
                 socket.reuseAddress = true
                 socket.bind(InetSocketAddress(candidate))
                 stopped = false
@@ -120,6 +140,7 @@ class LocalSendServer(
         serverSocket = null
         for (socket in sockets.toList()) quietly { socket.close() }
         sockets.clear()
+        downloadSessions.clear()
         synchronized(lock) {
             session?.let { cleanupTempFiles(it) }
             session = null
@@ -160,6 +181,7 @@ class LocalSendServer(
         try {
             socket.soTimeout = 60_000
             socket.tcpNoDelay = true
+            if (socket is javax.net.ssl.SSLSocket) socket.startHandshake()
             val input = BufferedInputStream(socket.getInputStream())
             val output = BufferedOutputStream(socket.getOutputStream())
             try {
@@ -220,6 +242,17 @@ class LocalSendServer(
                 handleCancel(input, output, headers, query, ip)
             path == "/api/localsend/v2/info" && method == "GET" ->
                 respondJson(output, 200, "OK", listener.localInfo().copy(announce = null))
+            path == "/api/localsend/v2/prepare-download" && method == "POST" ->
+                handlePrepareDownload(input, output, headers, query, ip)
+            path == "/api/localsend/v2/download" && method == "GET" ->
+                handleDownload(output, query, ip)
+            path == "/" && method == "GET" -> {
+                if (listener.linkShareProvider() != null) {
+                    respondHtml(output, 200, "OK", linkShareHtml(listener.localInfo()))
+                } else {
+                    throw HttpError(403, "Forbidden", "Link share is not active")
+                }
+            }
             else -> throw HttpError(404, "Not Found", "Not found")
         }
     }
@@ -304,7 +337,7 @@ class LocalSendServer(
 
         val expectedSize = file.meta.size.coerceAtLeast(0L)
         if (!tmpDir.exists()) tmpDir.mkdirs()
-        val tempFile = File(tmpDir, "ls-${sessionId.take(8)}-$fileId.part")
+        val tempFile = File(tmpDir, "ls-${sessionId.take(8)}-${fileId.hashCode().toUInt().toString(16)}.part")
         file.tempFile = tempFile
         var received = 0L
         var checksumMismatch = false
@@ -400,6 +433,91 @@ class LocalSendServer(
         }
         if (finished != null) listener.onSessionFinished(finished)
     }
+
+    private fun handlePrepareDownload(
+        input: InputStream,
+        output: OutputStream,
+        headers: Map<String, String>,
+        query: Map<String, String>,
+        ip: String,
+    ) {
+        quietly { readBodyBytes(input, headers, 64 * 1024) }
+        val provider = listener.linkShareProvider()
+            ?: throw HttpError(403, "Forbidden", "Link share is not active")
+        val requested = query["sessionId"]
+        if (requested != null && requested == ip && downloadSessions.contains(ip)) {
+            respondJson(output, 200, "OK", downloadResponse(provider, ip))
+            return
+        }
+        downloadSessions.add(ip)
+        respondJson(output, 200, "OK", downloadResponse(provider, ip))
+    }
+
+    private fun downloadResponse(provider: LinkShareProvider, sessionId: String): PrepareDownloadResponse =
+        PrepareDownloadResponse(
+            info = listener.localInfo().copy(download = true, announce = null),
+            sessionId = sessionId,
+            files = provider.files(),
+        )
+
+    private fun handleDownload(output: OutputStream, query: Map<String, String>, ip: String) {
+        val provider = listener.linkShareProvider()
+            ?: throw HttpError(403, "Forbidden", "Link share is not active")
+        val sessionId = query["sessionId"] ?: throw HttpError(400, "Bad Request", "Missing sessionId")
+        val fileId = query["fileId"] ?: throw HttpError(400, "Bad Request", "Missing fileId")
+        if (sessionId != ip || !downloadSessions.contains(sessionId)) {
+            throw HttpError(403, "Forbidden", "Invalid sessionId")
+        }
+        val file = provider.files()[fileId] ?: throw HttpError(403, "Forbidden", "Invalid fileId")
+        val stream = provider.openFile(fileId)
+            ?: throw HttpError(500, "Internal Server Error", "File unavailable")
+        val size = file.size.coerceAtLeast(0L)
+        val safeName = file.fileName.replace('/', '-').replace('\\', '-')
+        val encoded = java.net.URLEncoder.encode(safeName, "UTF-8").replace("+", "%20")
+        val head = "HTTP/1.1 200 OK\r\n" +
+            "Content-Type: application/octet-stream\r\n" +
+            "Content-Disposition: attachment; filename=\"$encoded\"\r\n" +
+            "Content-Length: $size\r\n" +
+            "Connection: close\r\n\r\n"
+        output.write(head.toByteArray(Charsets.US_ASCII))
+        output.flush()
+        stream.use { input ->
+            val buffer = ByteArray(64 * 1024)
+            var left = size
+            while (left > 0L) {
+                val read = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
+                if (read < 0) break
+                if (read == 0) continue
+                output.write(buffer, 0, read)
+                left -= read
+            }
+            output.flush()
+        }
+    }
+
+    private fun linkShareHtml(info: LocalSendDeviceInfo): String = buildString {
+        append("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">")
+        append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
+        append("<title>NekoShare 下载</title><style>")
+        append("body{font-family:sans-serif;max-width:560px;margin:48px auto;padding:0 20px;color:#222}")
+        append("li{margin:12px 0}a{color:#1a73e8;text-decoration:none;font-size:17px}</style></head><body>")
+        append("<h2>来自 ").append(escapeHtml(info.alias)).append(" 的分享</h2><ul>")
+        for (file in listener.linkShareProvider()?.files().orEmpty().values) {
+            append("<li><a href=\"#\" onclick=\"return dl('").append(escapeJs(file.id))
+                .append("'))\">").append(escapeHtml(file.fileName)).append("</a> · ")
+                .append(file.size).append(" B</li>")
+        }
+        append("</ul><script>function dl(id){fetch('/api/localsend/v2/prepare-download',{method:'POST'})")
+            .append(".then(r=>r.json()).then(d=>{location.href='/api/localsend/v2/download?sessionId='")
+            .append("+encodeURIComponent(d.sessionId)+'&fileId='+encodeURIComponent(id)});return false;}</script>")
+        append("</body></html>")
+    }
+
+    private fun escapeHtml(raw: String): String =
+        raw.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+    private fun escapeJs(raw: String): String =
+        raw.replace("\\", "\\\\").replace("'", "\\'")
 
     private fun toHex(bytes: ByteArray): String =
         bytes.joinToString("") { String.format(Locale.US, "%02X", it.toInt() and 0xFF) }
@@ -536,11 +654,23 @@ class LocalSendServer(
             is ErrorResponse -> LocalSendJson.encodeToString(ErrorResponse.serializer(), value)
             is LocalSendDeviceInfo -> LocalSendJson.encodeToString(LocalSendDeviceInfo.serializer(), value)
             is PrepareUploadResponse -> LocalSendJson.encodeToString(PrepareUploadResponse.serializer(), value)
+            is PrepareDownloadResponse -> LocalSendJson.encodeToString(PrepareDownloadResponse.serializer(), value)
             else -> "{}"
         }
         val body = json.toByteArray(Charsets.UTF_8)
         val head = "HTTP/1.1 $code $reason\r\n" +
             "Content-Type: application/json; charset=utf-8\r\n" +
+            "Content-Length: ${body.size}\r\n" +
+            "Connection: close\r\n\r\n"
+        output.write(head.toByteArray(Charsets.US_ASCII))
+        output.write(body)
+        output.flush()
+    }
+
+    private fun respondHtml(output: OutputStream, code: Int, reason: String, html: String) {
+        val body = html.toByteArray(Charsets.UTF_8)
+        val head = "HTTP/1.1 $code $reason\r\n" +
+            "Content-Type: text/html; charset=utf-8\r\n" +
             "Content-Length: ${body.size}\r\n" +
             "Connection: close\r\n\r\n"
         output.write(head.toByteArray(Charsets.US_ASCII))

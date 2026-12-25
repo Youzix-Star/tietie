@@ -33,6 +33,17 @@ sealed interface UploadResult {
     data class Failed(val code: Int, val message: String?) : UploadResult
 }
 
+sealed interface PrepareDownloadResult {
+    data class Ready(
+        val sessionId: String,
+        val info: LocalSendDeviceInfo,
+        val files: Map<String, FileMeta>,
+    ) : PrepareDownloadResult
+
+    data class PinRequired(val invalid: Boolean) : PrepareDownloadResult
+    data class Failed(val code: Int, val message: String?) : PrepareDownloadResult
+}
+
 private class UploadCancelledException : Exception()
 
 /**
@@ -206,6 +217,88 @@ class LocalSendClient(private val identity: LocalSendIdentity) {
             return if (code == 200) UploadResult.Done else UploadResult.Failed(code, errorMessage(text))
         } catch (_: UploadCancelledException) {
             connection.disconnect()
+            return UploadResult.Cancelled
+        } catch (e: IOException) {
+            if (isCancelled()) return UploadResult.Cancelled
+            throw e
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** Starts (or resumes) a reverse-download session against a peer with `download=true`. */
+    fun prepareDownload(
+        target: LocalSendTarget,
+        pin: String? = null,
+        sessionId: String? = null,
+    ): PrepareDownloadResult {
+        val params = buildList {
+            if (!pin.isNullOrEmpty()) add("pin=" + URLEncoder.encode(pin, "UTF-8"))
+            if (!sessionId.isNullOrEmpty()) add("sessionId=" + URLEncoder.encode(sessionId, "UTF-8"))
+        }
+        val path = "/prepare-download" + if (params.isEmpty()) "" else "?" + params.joinToString("&")
+        val connection = openConnection(target, "POST", path, 5000, 30000, null)
+        try {
+            connection.doOutput = true
+            connection.setFixedLengthStreamingMode(0)
+            connection.outputStream.close()
+            val code = connection.responseCode
+            val text = readBody(connection)
+            return when (code) {
+                200 -> {
+                    try {
+                        val parsed = LocalSendJson.decodeFromString<PrepareDownloadResponse>(text)
+                        PrepareDownloadResult.Ready(parsed.sessionId, parsed.info, parsed.files)
+                    } catch (_: Exception) {
+                        PrepareDownloadResult.Failed(200, "响应无效")
+                    }
+                }
+                401 -> PrepareDownloadResult.PinRequired(invalid = !pin.isNullOrEmpty())
+                else -> PrepareDownloadResult.Failed(code, errorMessage(text))
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** Streams one file from `/api/localsend/v2/download` into the stream from [openSink]. */
+    fun download(
+        target: LocalSendTarget,
+        sessionId: String,
+        fileId: String,
+        openSink: () -> java.io.OutputStream?,
+        onProgress: (Long) -> Unit,
+        isCancelled: () -> Boolean,
+        onConnection: (HttpURLConnection) -> Unit,
+    ): UploadResult {
+        val query = "?sessionId=" + URLEncoder.encode(sessionId, "UTF-8") +
+            "&fileId=" + URLEncoder.encode(fileId, "UTF-8")
+        val connection = openConnection(target, "GET", "/download$query", 5000, 60000, onConnection)
+        try {
+            if (isCancelled()) throw UploadCancelledException()
+            val code = connection.responseCode
+            if (code != 200) {
+                val text = readBody(connection)
+                return UploadResult.Failed(code, errorMessage(text))
+            }
+            val sink = openSink() ?: throw IOException("无法写入文件")
+            sink.use { out ->
+                connection.inputStream.use { stream ->
+                    val buffer = ByteArray(64 * 1024)
+                    var got = 0L
+                    while (true) {
+                        if (isCancelled()) throw UploadCancelledException()
+                        val read = stream.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        out.write(buffer, 0, read)
+                        got += read
+                        onProgress(got)
+                    }
+                }
+            }
+            return UploadResult.Done
+        } catch (_: UploadCancelledException) {
             return UploadResult.Cancelled
         } catch (e: IOException) {
             if (isCancelled()) return UploadResult.Cancelled

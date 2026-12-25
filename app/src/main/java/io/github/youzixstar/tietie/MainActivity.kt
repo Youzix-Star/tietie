@@ -408,6 +408,11 @@ class MainActivity : ComponentActivity() {
             onTabActive = { active -> lanManager.setTabActive(active) },
             onPinSubmit = { pin -> lanManager.submitPin(pin) },
             onPinDismiss = { lanManager.dismissPin() },
+            onHttpsChange = { enabled -> lanManager.setHttps(enabled) },
+            onChecksumChange = { enabled -> lanManager.setChecksum(enabled) },
+            onToggleLinkShare = { lanManager.toggleLinkShare() },
+            onDownloadSelected = { lanManager.downloadSelected() },
+            onManualConnect = { raw -> lanManager.connectManual(raw) },
         )
         mtaManager = MtaTransferManager(this, store) { mtaState ->
             postUi {
@@ -526,6 +531,8 @@ class MainActivity : ComponentActivity() {
                     store.setMonetEnabled(enabled)
                     refreshFromStore()
                 },
+                onLanHttpsChange = { enabled -> lanManager.setHttps(enabled) },
+                onLanChecksumChange = { enabled -> lanManager.setChecksum(enabled) },
                 onAudioRoleChange = { role -> audioManager.setRole(role) },
                 onAudioToggle = { onAudioToggle() },
                 onLightRoleChange = { role -> lightManager.setRole(role) },

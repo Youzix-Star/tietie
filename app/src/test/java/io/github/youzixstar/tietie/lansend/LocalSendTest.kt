@@ -188,7 +188,10 @@ class LocalSendTest {
     private class RecordingListener(
         val info: LocalSendDeviceInfo,
         val saveDir: File,
+        val share: LinkShareProvider? = null,
     ) : LocalSendServerListener {
+        override fun linkShareProvider(): LinkShareProvider? = share
+
         @Volatile
         var receiving = true
 
@@ -263,9 +266,12 @@ class LocalSendTest {
 
     private fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
-    private fun startServer(listener: RecordingListener): Pair<LocalSendServer, Int> {
+    private fun startServer(
+        listener: RecordingListener,
+        tlsIdentity: LocalSendIdentity? = null,
+    ): Pair<LocalSendServer, Int> {
         val server = LocalSendServer(tmp.newFolder("lansend_tmp"), listener)
-        return server to server.start(freePort())
+        return server to server.start(freePort(), tlsIdentity = tlsIdentity)
     }
 
     /** Uploads [payload] with Transfer-Encoding: chunked, like LocalSend's streaming client. */
@@ -593,6 +599,155 @@ class LocalSendTest {
                 ),
                 null,
             ) {}
+        }
+    }
+
+    // ------------------------------------------------------------------ manual address / hashtag
+
+    @Test
+    fun manualAddressResolvesIpPortAndHashtag() {
+        val prefixes = listOf("192.168.1", "10.0.0")
+        assertEquals(
+            listOf(
+                ManualAddressCandidate("10.0.0.23", LS_DEFAULT_PORT),
+                ManualAddressCandidate("192.168.1.23", LS_DEFAULT_PORT),
+            ).sortedBy { it.host },
+            resolveManualCandidates("#23", prefixes).sortedBy { it.host },
+        )
+        assertEquals(
+            listOf(ManualAddressCandidate("192.168.1.7", 53317, "https")),
+            resolveManualCandidates("https://192.168.1.7:53317/", prefixes),
+        )
+        assertEquals(
+            listOf(ManualAddressCandidate("192.168.1.7", 1234, null)),
+            resolveManualCandidates(" 192.168.1.7:1234 ", prefixes),
+        )
+        assertEquals(
+            listOf(ManualAddressCandidate("fe80::1", 53317, null)),
+            resolveManualCandidates("[fe80::1]:53317", prefixes),
+        )
+        assertTrue(resolveManualCandidates("", prefixes).isEmpty())
+        assertTrue(resolveManualCandidates("#0", prefixes).isEmpty())
+        assertTrue(resolveManualCandidates("not-an-ip", prefixes).isEmpty())
+        assertTrue(resolveManualCandidates("192.168.1.7:99999", prefixes).isEmpty())
+    }
+
+    // ------------------------------------------------------------------ link share / reverse download
+
+    private fun shareProvider(payload: ByteArray): LinkShareProvider = object : LinkShareProvider {
+        private val meta = FileMeta(
+            id = "s1",
+            fileName = "shared.txt",
+            size = payload.size.toLong(),
+            fileType = "text/plain",
+            sha256 = sha256Hex(payload),
+        )
+
+        override fun files(): Map<String, FileMeta> = mapOf("s1" to meta)
+
+        override fun openFile(fileId: String): java.io.InputStream? =
+            if (fileId == "s1") ByteArrayInputStream(payload) else null
+    }
+
+    @Test
+    fun serverServesLinkShareBrowserPageAndDownload() {
+        val payload = "来自链接分享的内容".toByteArray(Charsets.UTF_8)
+        val listener = RecordingListener(
+            LocalSendDeviceInfo(alias = "receiver", fingerprint = "RECEIVER"),
+            tmp.newFolder("saved"),
+            share = shareProvider(payload),
+        )
+        val (server, port) = startServer(listener)
+        try {
+            val page = http("GET", "http://127.0.0.1:$port/")
+            assertEquals(200, page.code)
+            assertTrue(page.body.contains("shared.txt"))
+            assertTrue(page.body.contains("receiver"))
+
+            val base = "http://127.0.0.1:$port/api/localsend/v2"
+            val prepare = http("POST", "$base/prepare-download")
+            assertEquals(200, prepare.code)
+            val parsed = LocalSendJson.decodeFromString(PrepareDownloadResponse.serializer(), prepare.body)
+            assertTrue(parsed.info.download)
+            assertEquals("s1", parsed.files["s1"]?.id)
+            assertEquals(parsed.sessionId, "127.0.0.1")
+
+            val download = http("GET", "$base/download?sessionId=${parsed.sessionId}&fileId=s1")
+            assertEquals(200, download.code)
+            assertEquals(String(payload, Charsets.UTF_8), download.body)
+            assertEquals(403, http("GET", "$base/download?sessionId=wrong&fileId=s1").code)
+            assertEquals(403, http("GET", "$base/download?sessionId=${parsed.sessionId}&fileId=missing").code)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun clientDownloadsSharedFileAndVerifiesChecksum() {
+        val payload = ByteArray(120_000) { (it % 239).toByte() }
+        val listener = RecordingListener(
+            LocalSendDeviceInfo(alias = "receiver", fingerprint = "RECEIVER"),
+            tmp.newFolder("saved"),
+            share = shareProvider(payload),
+        )
+        val (server, port) = startServer(listener)
+        try {
+            val client = LocalSendClient(LocalSendIdentity.generate())
+            val target = LocalSendTarget("127.0.0.1", port, "http")
+            val prepared = client.prepareDownload(target)
+            assertTrue(prepared is PrepareDownloadResult.Ready)
+            val ready = prepared as PrepareDownloadResult.Ready
+            assertEquals("shared.txt", ready.files["s1"]?.fileName)
+
+            val out = tmp.newFile("downloaded.bin")
+            val progress = ArrayList<Long>()
+            val result = client.download(
+                target = target,
+                sessionId = ready.sessionId,
+                fileId = "s1",
+                openSink = { out.outputStream() },
+                onProgress = { progress.add(it) },
+                isCancelled = { false },
+                onConnection = {},
+            )
+            assertEquals(UploadResult.Done, result)
+            assertArrayEquals(payload, out.readBytes())
+            assertEquals(payload.size.toLong(), progress.last())
+            assertEquals(ready.files["s1"]?.sha256, sha256OfStream(out.inputStream()))
+        } finally {
+            server.stop()
+        }
+    }
+
+    // ------------------------------------------------------------------ HTTPS / mTLS server
+
+    @Test
+    fun serverAcceptsHttpsClientAndPinsFingerprint() {
+        val identity = LocalSendIdentity.generate()
+        val listener = RecordingListener(
+            LocalSendDeviceInfo(alias = "receiver", fingerprint = identity.fingerprint),
+            tmp.newFolder("saved"),
+        )
+        val (server, port) = startServer(listener, tlsIdentity = identity)
+        try {
+            val client = LocalSendClient(LocalSendIdentity.generate())
+            val me = LocalSendDeviceInfo(alias = "sender", fingerprint = "SENDER")
+            val ok = client.register(
+                LocalSendTarget("127.0.0.1", port, "https", identity.fingerprint),
+                me,
+            )
+            assertNotNull(ok)
+            assertEquals("receiver", ok!!.alias)
+
+            val wrongPin = LocalSendClient(LocalSendIdentity.generate())
+            assertThrows(java.io.IOException::class.java) {
+                wrongPin.register(
+                    LocalSendTarget("127.0.0.1", port, "https", "00".repeat(32)),
+                    me,
+                )
+            }
+        } finally {
+            server.stop()
         }
     }
 }

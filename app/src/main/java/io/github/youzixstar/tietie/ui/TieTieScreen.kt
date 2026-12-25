@@ -191,6 +191,8 @@ fun TieTieApp(
     onChunkKbChange: (Int) -> Unit,
     onAutoUpdateChange: (Boolean) -> Unit,
     onMonetChange: (Boolean) -> Unit,
+    onLanHttpsChange: (Boolean) -> Unit,
+    onLanChecksumChange: (Boolean) -> Unit,
     onAudioRoleChange: (AudioRole) -> Unit,
     onAudioToggle: () -> Unit,
     onLightRoleChange: (LightRole) -> Unit,
@@ -279,6 +281,8 @@ fun TieTieApp(
                 onAudioToggle = onAudioToggle,
                 onLightRoleChange = onLightRoleChange,
                 onLightToggle = onLightToggle,
+                onLanHttpsChange = onLanHttpsChange,
+                onLanChecksumChange = onLanChecksumChange,
                 webActions = webActions,
                 qrActions = qrActions,
                 lanActions = lanActions,
@@ -369,7 +373,7 @@ fun TieTieApp(
                     mainHost(
                         mode,
                         { target ->
-                            // 在独立模式页点底栏：回到主页对应模式（NFC / 网页 / 互联网 / 内嵌「更多」页）
+                            // 在独立模式页点底栏：回到主页对应模式（NFC / 网页 / LocalSend / 内嵌「更多」页）
                             stopAllServices()
                             transferMode = target
                             if (backStack.lastOrNull() is TieTieRoute.Mode) {
@@ -461,6 +465,33 @@ fun TieTieApp(
                                 ),
                             )
                         }
+                    }
+                    if (menuMode == TransferMode.LAN) {
+                        val lanState = state.lan
+                        val lanEditable = !lanState.running
+                        add(
+                            DropdownEntry(
+                                items = listOf(
+                                    DropdownItem(
+                                        text = "HTTPS 接收",
+                                        summary = if (lanState.httpsEnabled) "自签证书 · 已开启" else "明文 HTTP",
+                                        enabled = lanEditable,
+                                        selected = lanState.httpsEnabled,
+                                        onClick = if (lanEditable) {
+                                            { onLanHttpsChange(!lanState.httpsEnabled) }
+                                        } else {
+                                            null
+                                        },
+                                    ),
+                                    DropdownItem(
+                                        text = "SHA-256 校验",
+                                        summary = if (lanState.checksumEnabled) "发送时附带" else "关闭",
+                                        selected = lanState.checksumEnabled,
+                                        onClick = { onLanChecksumChange(!lanState.checksumEnabled) },
+                                    ),
+                                ),
+                            ),
+                        )
                     }
                     if (pageItems.isNotEmpty()) add(DropdownEntry(items = pageItems))
                     add(
@@ -580,6 +611,8 @@ private fun TieTieMainScreen(
     onAudioToggle: () -> Unit,
     onLightRoleChange: (LightRole) -> Unit,
     onLightToggle: () -> Unit,
+    onLanHttpsChange: (Boolean) -> Unit,
+    onLanChecksumChange: (Boolean) -> Unit,
     webActions: WebActions,
     qrActions: QrActions,
     lanActions: LanActions,
@@ -829,8 +862,8 @@ private fun TieTieMainScreen(
                     TransferMode.AUDIO -> "声波传输"
                     TransferMode.WEB -> "网页互传"
                     TransferMode.QR -> "二维码"
-                    TransferMode.LAN -> "局域网"
-                    TransferMode.MTA -> "互传联盟"
+                    TransferMode.LAN -> "LocalSend"
+                    TransferMode.MTA -> "互传联盟（实验性）"
                     TransferMode.LIGHT -> "光通信（实验性）"
                     TransferMode.MORE -> "更多"
                     TransferMode.HOTSPOT -> "一碰搭热点"
@@ -1304,6 +1337,7 @@ private fun TieTieMainScreen(
                             onOpenFile = onOpenFile,
                             onShareFile = onShareFile,
                             onCopyText = onCopyText,
+                            actions = lanActions,
                         )
                     }
                 }
@@ -1330,6 +1364,7 @@ private fun TieTieMainScreen(
                             onRestartOutgoingFile = onRestartOutgoingFile,
                             lanState = mta,
                             labels = MtaPageLabels,
+                            showLocalSendExtras = false,
                         )
                     } else {
                         LanReceivePage(
@@ -1343,6 +1378,7 @@ private fun TieTieMainScreen(
                             onCopyText = onCopyText,
                             lanState = mta,
                             labels = MtaPageLabels,
+                            showLocalSendExtras = false,
                         )
                     }
                 }
@@ -1430,8 +1466,8 @@ internal fun TransferModeBar(
                 ),
                 GlassNavigationItem(
                     icon = MiuixIcons.Symbol.Wlan.toImageVector(),
-                    label = "互联网",
-                    contentDescription = "局域网传输",
+                    label = "LocalSend",
+                    contentDescription = "LocalSend 传输",
                 ),
                 GlassNavigationItem(
                     icon = MiuixIcons.Symbol.More.toImageVector(),
@@ -1465,7 +1501,7 @@ internal fun TransferModeBar(
                 selected = selected == 2,
                 onClick = { onSelectIndex(2) },
                 icon = MiuixIcons.Symbol.Wlan.toImageVector(),
-                label = "互联网",
+                label = "LocalSend",
             )
             NavigationBarItem(
                 selected = selected == 3,

@@ -189,30 +189,30 @@ object LocalSendTls {
 
     fun isCertFingerprint(value: String?): Boolean = value != null && CERT_FINGERPRINT.matches(value)
 
-    // LocalSend 自签证书模型：校验自签签名与有效期，并通过 SHA-256 指纹钉扎对端身份。
-    @SuppressLint("CustomX509TrustManager")
-    fun sslSocketFactory(identity: LocalSendIdentity, expectedFingerprint: String?): SSLSocketFactory {
+    private fun keyManagers(identity: LocalSendIdentity) = run {
         val keyStore = KeyStore.getInstance("PKCS12")
         keyStore.load(null, null)
         keyStore.setKeyEntry(
-            "client",
+            "key",
             identity.privateKey,
             KEYSTORE_PASSWORD.toCharArray(),
             arrayOf(identity.certificate),
         )
-        val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
-        kmf.init(keyStore, KEYSTORE_PASSWORD.toCharArray())
+        KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+            init(keyStore, KEYSTORE_PASSWORD.toCharArray())
+        }.keyManagers
+    }
+
+    // LocalSend 自签证书模型：校验自签签名与有效期，并通过 SHA-256 指纹钉扎服务端身份。
+    @SuppressLint("CustomX509TrustManager")
+    fun sslSocketFactory(identity: LocalSendIdentity, expectedFingerprint: String?): SSLSocketFactory {
         val trust = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                verifySelfSigned(chain)
+            }
 
             override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-                val cert = chain?.firstOrNull() ?: throw CertificateException("空证书")
-                cert.checkValidity()
-                try {
-                    cert.verify(cert.publicKey)
-                } catch (e: Exception) {
-                    throw CertificateException("证书签名无效")
-                }
+                val cert = verifySelfSigned(chain)
                 if (isCertFingerprint(expectedFingerprint)) {
                     val actual = sha256Hex(cert.encoded)
                     if (!actual.equals(expectedFingerprint, ignoreCase = true)) {
@@ -224,7 +224,41 @@ object LocalSendTls {
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
         }
         val context = SSLContext.getInstance("TLS")
-        context.init(kmf.keyManagers, arrayOf<TrustManager>(trust), SecureRandom())
+        context.init(keyManagers(identity), arrayOf<TrustManager>(trust), SecureRandom())
         return context.socketFactory
+    }
+
+    /**
+     * HTTPS server socket factory with upstream's self-signed mTLS model: our
+     * certificate identifies the server, and clients are asked for (not forced
+     * to present, so browsers without certificates still work) a client cert.
+     */
+    @SuppressLint("CustomX509TrustManager")
+    fun serverSocketFactory(identity: LocalSendIdentity): javax.net.ssl.SSLServerSocketFactory {
+        val trust = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                verifySelfSigned(chain)
+            }
+
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                verifySelfSigned(chain)
+            }
+
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val context = SSLContext.getInstance("TLS")
+        context.init(keyManagers(identity), arrayOf<TrustManager>(trust), SecureRandom())
+        return context.serverSocketFactory
+    }
+
+    private fun verifySelfSigned(chain: Array<out X509Certificate>?): X509Certificate {
+        val cert = chain?.firstOrNull() ?: throw CertificateException("空证书")
+        cert.checkValidity()
+        try {
+            cert.verify(cert.publicKey)
+        } catch (_: Exception) {
+            throw CertificateException("证书签名无效")
+        }
+        return cert
     }
 }
