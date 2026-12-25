@@ -57,13 +57,6 @@ private val WelcomeButtonSize = 70.dp
 fun WelcomeScreen(
     dark: Boolean,
     modifier: Modifier = Modifier,
-    /**
-     * 进入主页后留作展开转场的源：不再绘制背景/光效/文字，只按原位置保留按钮节点，
-     * 保证返回手势反向展开时源仍有实时位置。
-     */
-    dormant: Boolean = false,
-    /** Applied to the round continue button (after padding/size, before clip) for nav expansion. */
-    actionTransitionSource: Modifier = Modifier,
     onEnter: () -> Unit,
 ) {
     val leaving = false
@@ -119,100 +112,111 @@ fun WelcomeScreen(
             .onGloballyPositioned { pageOrigin = it.positionInRoot() }
             .background(scheme.background),
     ) {
-        if (!dormant) {
-            BgEffectBackground(
-                dynamicBackground = true,
-                isDark = dark,
-                modifier = Modifier.matchParentSize(),
-                bgModifier = Modifier.layerBackdropIfAvailable(capture),
-                alpha = { light.value },
-            ) { }
-            WelcomeGlow(
-                dark = dark,
-                animate = animate,
-                centerY = { if (markCenter.isSpecified) markCenter.y - pageOrigin.y else null },
-                alpha = { light.value },
-            )
-        }
+        BgEffectBackground(
+            dynamicBackground = true,
+            isDark = dark,
+            modifier = Modifier.matchParentSize(),
+            bgModifier = Modifier.layerBackdropIfAvailable(capture),
+            alpha = { light.value },
+        ) { }
+        WelcomeGlow(
+            dark = dark,
+            animate = animate,
+            centerY = { if (markCenter.isSpecified) markCenter.y - pageOrigin.y else null },
+            alpha = { light.value },
+        )
 
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(30f))
-            if (!dormant) {
-                Box(
-                    modifier = Modifier.size(WelcomeMarkSize)
-                        .onGloballyPositioned {
-                            markCenter = it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f)
-                        }
-                        .then(
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                Modifier.blur(12.dp * (1f - mark.value), BlurredEdgeTreatment.Unbounded)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_splash),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(96.dp)
-                            .clip(CircleShape),
-                    )
-                }
-            } else {
-                // 占位保持布局与源按钮位置完全一致。
-                Spacer(Modifier.size(WelcomeMarkSize))
+            Box(
+                modifier = Modifier.size(WelcomeMarkSize)
+                    .onGloballyPositioned {
+                        markCenter = it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f)
+                    }
+                    .then(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Modifier.blur(12.dp * (1f - mark.value), BlurredEdgeTreatment.Unbounded)
+                        } else {
+                            Modifier
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_splash),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(96.dp)
+                        .clip(CircleShape),
+                )
             }
             Box(Modifier.weight(40f).fillMaxWidth()) {
-                if (!dormant) {
-                    Text(
-                        text = "NekoShare",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 35.sp,
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 20.dp)
-                            .welcomeEntrance({ title.value }, 8.dp, 16.dp, fadeRate = 1.15f)
-                            .then(
-                                capture?.let {
-                                    Modifier.textureBlur(
-                                        backdrop = it,
-                                        shape = RoundedCornerShape(16.dp),
-                                        blurRadius = 150f,
-                                        noiseCoefficient = BlurDefaults.NoiseCoefficient,
-                                        colors = BlurColors(blendColors = titleBlend),
-                                        contentBlendMode = BlendMode.DstIn,
-                                    )
-                                } ?: Modifier,
-                            ),
-                        color = scheme.onBackground,
-                    )
-                }
-                // 与 Miuix 示例的圆形展开源一致：surfaceContainer 纯色圆卡片 + 图标。
+                Text(
+                    text = "NekoShare",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 35.sp,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 20.dp)
+                        .welcomeEntrance({ title.value }, 8.dp, 16.dp, fadeRate = 1.15f)
+                        .then(
+                            capture?.let {
+                                Modifier.textureBlur(
+                                    backdrop = it,
+                                    shape = RoundedCornerShape(16.dp),
+                                    blurRadius = 150f,
+                                    noiseCoefficient = BlurDefaults.NoiseCoefficient,
+                                    colors = BlurColors(blendColors = titleBlend),
+                                    contentBlendMode = BlendMode.DstIn,
+                                )
+                            } ?: Modifier,
+                        ),
+                    color = scheme.onBackground,
+                )
+                val disc = if (dark) Color(0xFF494167) else Color(0xFF9B86EA)
                 Card(
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .welcomeEntrance({ action.value }, 18.dp, 4.dp)
                         .padding(4.5.dp)
                         .size(WelcomeButtonSize)
-                        .then(actionTransitionSource)
                         .clip(CircleShape)
                         .semantics {
                             contentDescription = continueLabel
                             role = Role.Button
                         },
                     cornerRadius = 0.dp,
-                    colors = CardDefaults.defaultColors(color = scheme.surfaceContainer),
+                    colors = CardDefaults.defaultColors(
+                        color = if (!dark && capture != null) Color.Transparent else disc,
+                    ),
                     onClick = onEnter.takeIf { action.value >= 0.95f },
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
+                        if (!dark && capture != null) {
+                            Box(
+                                Modifier.matchParentSize()
+                                    .textureBlur(
+                                        backdrop = capture,
+                                        shape = CircleShape,
+                                        blurRadius = 50f,
+                                        noiseCoefficient = BlurDefaults.NoiseCoefficient,
+                                        colors = BlurColors(
+                                            blendColors = listOf(
+                                                BlendColorEntry(Color(0xFF2E2E2E), BlurBlendMode.LinearLight),
+                                                BlendColorEntry(Color(0xFF1AF200), BlurBlendMode.Lab),
+                                            ),
+                                        ),
+                                        contentBlendMode = BlendMode.DstIn,
+                                    )
+                                    .background(Color.White),
+                            )
+                        }
                         Icon(
                             imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
                             contentDescription = null,
                             modifier = Modifier.size(36.dp),
-                            tint = scheme.onSurfaceContainer,
+                            tint = Color.White,
                         )
                     }
                 }

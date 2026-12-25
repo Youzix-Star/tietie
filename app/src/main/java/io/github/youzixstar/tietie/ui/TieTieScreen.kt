@@ -205,8 +205,7 @@ fun TieTieApp(
                 updateInfo = UpdateChecker.check()
             }
         }
-        val systemCornerRadius = rememberNavSystemCornerRadius()
-        val cornerRadius = if (systemCornerRadius <= 0.dp) 32.dp else systemCornerRadius
+        val cornerRadius = rememberNavSystemCornerRadius()
         val navEffects = remember(colors.surface, cornerRadius) {
             NavDisplayEffects(
                 enableCornerClip = true,
@@ -900,7 +899,7 @@ private fun TieTieMainScreen(
                 .fillMaxSize()
                 .layerBackdropIfAvailable(contentBackdrop),
         ) {
-            TieTieBackground()
+            TieTieBackground(isDark = isDark)
             when (transferMode) {
                 TransferMode.NFC -> HorizontalPager(
                     state = nfcPagerState,
@@ -1330,11 +1329,11 @@ private fun TiePage(
 }
 
 @Composable
-private fun TieTieBackground() {
+private fun TieTieBackground(isDark: Boolean) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MiuixTheme.colorScheme.surface),
+            .background(if (isDark) Color(0xFF0D0D0F) else Color.White),
     )
 }
 
