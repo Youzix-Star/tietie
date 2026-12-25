@@ -41,6 +41,7 @@ export default defineConfig({
           text: '传输模式',
           items: [
             { text: 'NFC 贴贴', link: '/guide/nfc' },
+            { text: '一碰搭热点（NFC + 热点）', link: '/guide/hotspot' },
             { text: '声波传输（音频）', link: '/guide/audio' },
             { text: '网页互传（HTTP Server）', link: '/guide/web' },
             { text: '动态二维码', link: '/guide/qr' },

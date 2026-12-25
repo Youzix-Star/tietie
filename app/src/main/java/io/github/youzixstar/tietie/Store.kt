@@ -71,6 +71,7 @@ data class ReceiveSummary(
     val fileName: String = "",
     val fileReceived: Long = 0L,
     val fileTotal: Long = 0L,
+    val hotspotInvite: TransferEnvelope.Payload.HotspotInvite? = null,
 )
 
 /**
@@ -259,6 +260,24 @@ class Store private constructor(context: Context) {
         put("total", file.totalSize)
         put("sent", file.sentOffset)
     }.toString()
+
+    /** Builds a one-shot envelope carrying only a hotspot invite (never advances file progress). */
+    @Synchronized
+    fun beginInviteOutgoingSession(invite: TransferEnvelope.Payload.HotspotInvite): OutgoingSession {
+        val bytes = TransferEnvelope.encode(
+            TransferEnvelope.Envelope(TransferEnvelope.Ack(0L, 0L), invite),
+        )
+        return OutgoingSession(bytes, 0L, 0L, 0, advanceOnDelivered = false, readFailed = false)
+    }
+
+    /** Builds an empty ACK-only session for hotspot join probes (never sends local text/file). */
+    @Synchronized
+    fun beginPassiveOutgoingSession(): OutgoingSession {
+        val bytes = TransferEnvelope.encode(
+            TransferEnvelope.Envelope(TransferEnvelope.Ack(0L, 0L), TransferEnvelope.Payload.None),
+        )
+        return OutgoingSession(bytes, 0L, 0L, 0, advanceOnDelivered = false, readFailed = false)
+    }
 
     // ------------------------------------------------------------------ incoming file
 
@@ -527,6 +546,11 @@ class Store private constructor(context: Context) {
             }
 
             is TransferEnvelope.Payload.FileChunk -> applyFileChunkLocked(payloadValue, now)
+
+            is TransferEnvelope.Payload.HotspotInvite -> {
+                Logs.i(TAG, "receiveFromPeer: hotspot invite ssid='${payloadValue.ssid}' port=${payloadValue.port} (not stored in history)")
+                ReceiveSummary(hotspotInvite = payloadValue)
+            }
         }
     }
 

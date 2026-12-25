@@ -6,7 +6,7 @@
 本文档分两层：
 
 1. **链路层（TieTie Link v1）**：单次贴贴里每个方向交换一个不超过 65535 字节的 opaque payload。
-2. **应用层（TTE1 信封）**：每个 payload 里装一个信封，承载文字、文件分片或空负载，并携带文件传输确认（ACK）。
+2. **应用层（TTE1 信封）**：每个 payload 里装一个信封，承载文字、文件分片、热点邀请或空负载，并携带文件传输确认（ACK）。
 
 ## 1. 背景与边界
 
@@ -20,7 +20,8 @@
 - 链路层传输内容为任意字节；应用层（v0.2.0）用 TTE1 信封承载：
   - 文字消息（UTF-8，App 限制 ≤ 16 KiB）；
   - 文件分片（每片 ≤ 63 KiB，不限单文件大小，多贴续传）；
-  - 空负载 + 文件进度确认（ACK）。
+  - 空负载 + 文件进度确认（ACK）；
+  - 热点邀请（kind=3，「一碰搭热点」传递本地热点 SSID / 密码 / 端口，不写接收历史）。
 - 指纹兼容：对端发来的 payload 不以 `TTE1` 魔数开头时，按 v0.1 旧版纯文本对端处理
   （整段 payload 作为 UTF-8 文字接收）。以 `TTE1` 开头但解码失败的 payload 会被丢弃，不落库。
 - 明文、无鉴权、无加密，仅适合近距离、可信场景。
@@ -132,7 +133,7 @@ IDLE ──BEGIN──▶ RECEIVING ──END(OK)──▶ SERVING ──BYE─�
 ```
 偏移      长度   内容
 0..3      4      魔数 "TTE1"（54 54 45 31）
-4         1      kind：0 NONE / 1 TEXT / 2 FILE
+4         1      kind：0 NONE / 1 TEXT / 2 FILE / 3 HOTSPOT
 5         1      version = 1
 6..13     8      ack.transferId（int64）
 14..21    8      ack.offset（int64，≥ 0）
@@ -153,6 +154,23 @@ IDLE ──BEGIN──▶ RECEIVING ──END(OK)──▶ SERVING ──BYE─�
 26..26+nameLen    nameLen   文件名 UTF-8 字节
 之后              剩余       分片数据（1..65232 字节）
 ```
+
+- `HOTSPOT`（kind=3）：热点邀请 body 为 7 字节定长头 + 4 段变长 UTF-8 字段：
+
+```
+偏移（相对 body） 长度      内容
+0                 1         ssidLen（1..64）
+1                 1         pskLen（0..63；WPA2/WPA3 需 ≥ 8）
+2                 1         security：0 OPEN / 1 WPA2 / 2 WPA3
+3..4              2         HTTP 端口 port（uint16，1..65535）
+5                 1         hostNameLen（0..64）
+6                 1         ipHintLen（0..45）
+7..               ...       依次为 ssid、passphrase、hostName、hostIpHint 的 UTF-8 字节
+```
+
+`kind=3` 沿用信封 `version = 1`；旧版本客户端遇到未知 `kind` 时 `decodeOrNull` 返回 null，会安全丢弃而
+不会写入文字历史。读取方在「一碰搭热点 → 连热点」模式下发送 `NONE` 探测信封（不携带本机出件内容、
+不推进文件进度），被贴方处于热点开启状态时用热点邀请信封替代普通出站信封。
 
 编码时会校验：`totalSize > 0`、`offset + data.size ≤ totalSize`、分片非空且
 ≤ 65232 字节、文件名非空且 ≤ 255 字节、整个信封 ≤ 65535 字节；不满足则抛异常

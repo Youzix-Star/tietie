@@ -70,6 +70,7 @@ app/src/main/java/io/github/youzixstar/tietie/
 ├── lansend/      # LocalSend 协议 v2.2（mDNS + mTLS + HTTP）
 ├── mutualshare/  # 互传联盟 MTA / CatShare v1
 ├── protocol/     # NFC TieTie Link v1 链路与文件分片
+├── hotspot/      # 一碰搭热点（本地热点 + NFC 邀请 + 自动连网）
 ├── ui/           # Compose + Miuix 界面
 ├── MainActivity.kt
 ├── Store.kt

@@ -125,6 +125,7 @@ import io.github.youzixstar.tietie.AudioRole
 import io.github.youzixstar.tietie.LightRole
 import io.github.youzixstar.tietie.BuildConfig
 import io.github.youzixstar.tietie.HistoryEntry
+import io.github.youzixstar.tietie.HotspotRole
 import io.github.youzixstar.tietie.HistoryKind
 import io.github.youzixstar.tietie.LanRole
 import io.github.youzixstar.tietie.NfcIssue
@@ -198,6 +199,7 @@ fun TieTieApp(
     qrActions: QrActions,
     lanActions: LanActions,
     mtaActions: LanActions,
+    hotspotActions: HotspotActions,
 ) {
     TieTieTheme(monet = state.monet) {
         val isDark = isSystemInDarkTheme()
@@ -238,9 +240,10 @@ fun TieTieApp(
             }
         }
         val stopAllServices: () -> Unit = {
+            if (state.hotspot.active) hotspotActions.onTabActive(false)
             if (state.audio.running) onAudioToggle()
             if (state.light.running) onLightToggle()
-            if (state.web.running) webActions.onToggle()
+            if (state.web.running && !state.hotspot.active) webActions.onToggle()
             if (state.qr.running) qrActions.onToggle()
             if (state.lan.running) lanActions.onToggle()
             if (state.mta.running) mtaActions.onToggle()
@@ -280,10 +283,11 @@ fun TieTieApp(
                 qrActions = qrActions,
                 lanActions = lanActions,
                 mtaActions = mtaActions,
+                hotspotActions = hotspotActions,
                 menuAnchor = menuAnchor,
                 onToggleSettingsMenu = { showSettingsMenu = !showSettingsMenu },
                 onSelectOtherMode = { target ->
-                    if (target == TransferMode.AUDIO || target == TransferMode.QR || target == TransferMode.MTA || target == TransferMode.LIGHT) {
+                    if (target == TransferMode.AUDIO || target == TransferMode.QR || target == TransferMode.MTA || target == TransferMode.LIGHT || target == TransferMode.HOTSPOT) {
                         if (state.audio.running) onAudioToggle()
                         if (state.light.running) onLightToggle()
                         if (state.web.running) webActions.onToggle()
@@ -316,9 +320,10 @@ fun TieTieApp(
                     .fillMaxSize()
                     .layerBackdropIfAvailable(pageBackdrop),
                 onBack = {
+                    if (state.hotspot.active) hotspotActions.onTabActive(false)
                     if (state.audio.running) onAudioToggle()
                     if (state.light.running) onLightToggle()
-                    if (state.web.running) webActions.onToggle()
+                    if (state.web.running && !state.hotspot.active) webActions.onToggle()
                     if (state.qr.running) qrActions.onToggle()
                     if (state.lan.running) lanActions.onToggle()
                     if (state.mta.running) mtaActions.onToggle()
@@ -492,6 +497,17 @@ fun TieTieApp(
                 backdrop = pageBackdrop,
             )
 
+            HotspotInviteDialog(
+                invite = state.hotspot.pendingInvite,
+                backdrop = pageBackdrop,
+                onDismiss = hotspotActions.onDismissPendingInvite,
+                onConfirm = {
+                    hotspotActions.onAcceptPendingInvite()
+                    transferMode = TransferMode.HOTSPOT
+                    while (backStack.lastOrNull() is TieTieRoute.Mode) backStack.removeLastOrNull()
+                },
+            )
+
             if (showCustomChunkDialog) {
                 CustomChunkDialog(
                     currentKb = state.chunkKb,
@@ -517,7 +533,7 @@ fun TieTieApp(
     }
 }
 
-internal enum class TransferMode { NFC, AUDIO, WEB, QR, LAN, MTA, LIGHT, MORE }
+internal enum class TransferMode { NFC, AUDIO, WEB, QR, LAN, MTA, LIGHT, MORE, HOTSPOT }
 
 private val NfcNavIcon: ImageVector by lazy {
     ImageVector.Builder(
@@ -568,6 +584,7 @@ private fun TieTieMainScreen(
     qrActions: QrActions,
     lanActions: LanActions,
     mtaActions: LanActions,
+    hotspotActions: HotspotActions,
     menuAnchor: GlassPopupAnchor,
     onToggleSettingsMenu: () -> Unit,
     onSelectOtherMode: (TransferMode) -> Unit,
@@ -593,6 +610,8 @@ private fun TieTieMainScreen(
     val mtaSendListState = rememberLazyListState()
     val mtaReceiveListState = rememberLazyListState()
     val moreListState = rememberLazyListState()
+    val hotspotHostListState = rememberLazyListState()
+    val hotspotJoinListState = rememberLazyListState()
     val nfcPagerState = rememberPagerState(
         initialPage = if (state.outboxMode == OutboxMode.FILE) 1 else 0,
         pageCount = { 2 },
@@ -619,6 +638,10 @@ private fun TieTieMainScreen(
     )
     val mtaPagerState = rememberPagerState(
         initialPage = if (state.mta.role == LanRole.RECEIVE) 1 else 0,
+        pageCount = { 2 },
+    )
+    val hotspotPagerState = rememberPagerState(
+        initialPage = if (state.hotspot.role == HotspotRole.JOIN) 1 else 0,
         pageCount = { 2 },
     )
     val scope = rememberCoroutineScope()
@@ -648,6 +671,7 @@ private fun TieTieMainScreen(
     }
     val canSendMta = canSendLan
     val web = state.web
+    val hotspot = state.hotspot
     val activePager = when (transferMode) {
         TransferMode.NFC -> nfcPagerState
         TransferMode.AUDIO -> audioPagerState
@@ -656,6 +680,7 @@ private fun TieTieMainScreen(
         TransferMode.LAN -> lanPagerState
         TransferMode.MTA -> mtaPagerState
         TransferMode.LIGHT -> lightPagerState
+        TransferMode.HOTSPOT -> hotspotPagerState
         TransferMode.MORE -> nfcPagerState
     }
     val canScrollBackward by remember(
@@ -667,6 +692,7 @@ private fun TieTieMainScreen(
         qrPagerState,
         lanPagerState,
         mtaPagerState,
+        hotspotPagerState,
         textListState,
         fileListState,
         audioSendListState,
@@ -679,6 +705,8 @@ private fun TieTieMainScreen(
         lanReceiveListState,
         mtaSendListState,
         mtaReceiveListState,
+        hotspotHostListState,
+        hotspotJoinListState,
         scrollBehavior,
     ) {
         derivedStateOf {
@@ -697,6 +725,8 @@ private fun TieTieMainScreen(
                 transferMode == TransferMode.LAN -> lanReceiveListState
                 transferMode == TransferMode.MTA && mtaPagerState.currentPage == 0 -> mtaSendListState
                 transferMode == TransferMode.MTA -> mtaReceiveListState
+                transferMode == TransferMode.HOTSPOT && hotspotPagerState.currentPage == 0 -> hotspotHostListState
+                transferMode == TransferMode.HOTSPOT -> hotspotJoinListState
                 else -> moreListState
             }
             active.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f
@@ -755,6 +785,18 @@ private fun TieTieMainScreen(
         lanActions.onTabActive(lanTabActive)
         onDispose { lanActions.onTabActive(false) }
     }
+    LaunchedEffect(hotspotPagerState) {
+        snapshotFlow { hotspotPagerState.settledPage }.collect { page ->
+            hotspotActions.onRoleChange(if (page == 1) HotspotRole.JOIN else HotspotRole.HOST)
+            if (page == 1) focusManager.clearFocus()
+        }
+    }
+    val hotspotTabActive = transferMode == TransferMode.HOTSPOT
+    DisposableEffect(hotspotTabActive) {
+        hotspotActions.onTabActive(hotspotTabActive)
+        onDispose { hotspotActions.onTabActive(false) }
+    }
+
     // 互传联盟同样只在互传页处于前台时扫描/广播。
     val mtaTabActive = transferMode == TransferMode.MTA
     DisposableEffect(mtaTabActive) {
@@ -764,9 +806,10 @@ private fun TieTieMainScreen(
 
     // 音频 / 网页 / 二维码 / 局域网 / 互传模式下按返回键先回到 NFC 模式，而不是直接退出。
     BackHandler(enabled = handleBackToNfc && transferMode != TransferMode.NFC) {
+        if (hotspot.active) hotspotActions.onTabActive(false)
         if (audio.running) onAudioToggle()
         if (light.running) onLightToggle()
-        if (web.running) webActions.onToggle()
+        if (web.running && !hotspot.active) webActions.onToggle()
         if (qr.running) qrActions.onToggle()
         if (lan.running) lanActions.onToggle()
         if (mta.running) mtaActions.onToggle()
@@ -790,6 +833,7 @@ private fun TieTieMainScreen(
                     TransferMode.MTA -> "互传联盟"
                     TransferMode.LIGHT -> "光通信（实验性）"
                     TransferMode.MORE -> "更多"
+                    TransferMode.HOTSPOT -> "一碰搭热点"
                 },
                 isContentScrolled = canScrollBackward,
                 expandable = true,
@@ -835,6 +879,7 @@ private fun TieTieMainScreen(
                     val tabs = when (transferMode) {
                         TransferMode.NFC -> listOf("文字", "文件")
                         TransferMode.MORE -> emptyList()
+                        TransferMode.HOTSPOT -> listOf("开热点", "连热点")
                         else -> listOf("发送", "接收")
                     }
                     val onSelectTab: (Int) -> Unit = { index ->
@@ -880,6 +925,12 @@ private fun TieTieMainScreen(
                                 if (index == 1) focusManager.clearFocus()
                                 scope.launch { mtaPagerState.animateScrollToPage(index) }
                                 mtaActions.onRoleChange(if (index == 1) LanRole.RECEIVE else LanRole.SEND)
+                            }
+
+                            TransferMode.HOTSPOT -> {
+                                if (index == 1) focusManager.clearFocus()
+                                scope.launch { hotspotPagerState.animateScrollToPage(index) }
+                                hotspotActions.onRoleChange(if (index == 1) HotspotRole.JOIN else HotspotRole.HOST)
                             }
 
                             TransferMode.MORE -> Unit
@@ -985,6 +1036,17 @@ private fun TieTieMainScreen(
                         onToggle = mtaActions.onToggle,
                     )
 
+                    TransferMode.HOTSPOT -> HotspotActionBar(
+                        role = hotspot.role,
+                        hotspot = hotspot,
+                        scanning = state.scanning && hotspot.joining,
+                        style = glassStyle,
+                        backdrop = contentBackdrop,
+                        onToggleHost = hotspotActions.onToggleHost,
+                        onTapJoin = hotspotActions.onTapJoin,
+                        onCancelJoin = hotspotActions.onCancelJoin,
+                    )
+
                     TransferMode.MORE -> Unit
                 }
                 if (showBottomBar) {
@@ -996,7 +1058,8 @@ private fun TieTieMainScreen(
                             if (target != transferMode) {
                                 if (audio.running && target != TransferMode.AUDIO) onAudioToggle()
                                 if (light.running && target != TransferMode.LIGHT) onLightToggle()
-                                if (web.running && target != TransferMode.WEB) webActions.onToggle()
+                                if (hotspot.active && target != TransferMode.HOTSPOT) hotspotActions.onTabActive(false)
+                                if (web.running && target != TransferMode.WEB && target != TransferMode.HOTSPOT) webActions.onToggle()
                                 if (qr.running && target != TransferMode.QR) qrActions.onToggle()
                                 if (lan.running && target != TransferMode.LAN) lanActions.onToggle()
                                 if (mta.running && target != TransferMode.MTA) mtaActions.onToggle()
@@ -1280,6 +1343,38 @@ private fun TieTieMainScreen(
                             onCopyText = onCopyText,
                             lanState = mta,
                             labels = MtaPageLabels,
+                        )
+                    }
+                }
+
+                TransferMode.HOTSPOT -> HorizontalPager(
+                    state = hotspotPagerState,
+                    userScrollEnabled = !hotspot.active,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    if (page == 0) {
+                        HotspotHostPage(
+                            state = state,
+                            listState = hotspotHostListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            outboxBytes = outboxBytes,
+                            backdrop = contentBackdrop,
+                            glassStyle = glassStyle,
+                            hotspotActions = hotspotActions,
+                            onOutboxTextChange = onOutboxTextChange,
+                            onModeSelected = onModeSelected,
+                            onPickFile = onPickFile,
+                            onClearOutgoingFile = onClearOutgoingFile,
+                            onRestartOutgoingFile = onRestartOutgoingFile,
+                        )
+                    } else {
+                        HotspotJoinPage(
+                            state = state,
+                            listState = hotspotJoinListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            hotspotActions = hotspotActions,
                         )
                     }
                 }

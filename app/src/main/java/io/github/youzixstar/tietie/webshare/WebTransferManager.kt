@@ -37,7 +37,7 @@ private class WebPrepException(message: String) : Exception(message)
 class WebTransferManager(
     private val context: Context,
     private val store: Store,
-    private val emit: (WebUiState) -> Unit,
+    private val emitCallback: (WebUiState) -> Unit,
 ) {
     private companion object {
         const val TAG = "WEBSHARE"
@@ -46,6 +46,12 @@ class WebTransferManager(
     }
 
     private val lock = Any()
+
+    @Volatile
+    private var hotspotKeepAlive = false
+
+    @Volatile
+    private var hotspotListener: ((WebUiState) -> Unit)? = null
     private var state = WebUiState()
     private var alias: String = defaultAlias()
     private var tabActive = false
@@ -80,6 +86,11 @@ class WebTransferManager(
     private var downloadStartedAt = 0L
     private var downloadBytes = 0L
     private var lastDownloadEmit = 0L
+
+    private fun emit(state: WebUiState) {
+        hotspotListener?.invoke(state)
+        emitCallback(state)
+    }
 
     private fun resetSpeedLocked() {
         speedRecorder.reset()
@@ -151,8 +162,11 @@ class WebTransferManager(
     }
 
     fun setTabActive(active: Boolean) {
-        synchronized(lock) { tabActive = active }
-        if (!active) stopRuntime("", StatusTone.NEUTRAL)
+        val stop = synchronized(lock) {
+            tabActive = active
+            !active && !hotspotKeepAlive
+        }
+        if (stop) stopRuntime("", StatusTone.NEUTRAL)
     }
 
     fun onResume() {
@@ -162,7 +176,7 @@ class WebTransferManager(
     fun onPause() {
         val wasRunning = synchronized(lock) {
             foreground = false
-            state.running
+            state.running && !hotspotKeepAlive
         }
         if (wasRunning) stopRuntime("", StatusTone.NEUTRAL)
     }
@@ -171,6 +185,7 @@ class WebTransferManager(
         synchronized(lock) {
             tabActive = false
             foreground = false
+            hotspotKeepAlive = false
         }
         stopRuntime("", StatusTone.NEUTRAL)
     }
@@ -185,13 +200,49 @@ class WebTransferManager(
 
     // ------------------------------------------------------------------ toggle
 
+    fun setHotspotListener(listener: ((WebUiState) -> Unit)?) {
+        hotspotListener = listener
+    }
+
+    /** Keeps the HTTP server alive across tab switches / transient pauses for hotspot hosting. */
+    fun setHotspotKeepAlive(enabled: Boolean) {
+        synchronized(lock) { hotspotKeepAlive = enabled }
+    }
+
+    /** True when the HTTP server is currently running. */
+    fun isServerRunning(): Boolean = synchronized(lock) { state.running }
+
+    /** Starts (or reuses) the HTTP server for a hotspot session. */
+    fun startForHotspot() {
+        val running = synchronized(lock) {
+            hotspotKeepAlive = true
+            state.running
+        }
+        if (running) {
+            emit(synchronized(lock) { state })
+        } else {
+            startRuntime()
+        }
+    }
+
+    /** Stops the server started for hotspot hosting and clears keep-alive. */
+    fun stopServerForHotspot() {
+        synchronized(lock) { hotspotKeepAlive = false }
+        stopRuntime("已停止网页服务", StatusTone.NEUTRAL)
+    }
+
     fun toggle() {
         val wasRunning = synchronized(lock) { state.running }
         if (wasRunning) {
             Logs.i(TAG, "stopping web server role=${state.role}")
+            hotspotKeepAlive = false
             stopRuntime("已停止网页服务", StatusTone.NEUTRAL)
             return
         }
+        startRuntime()
+    }
+
+    private fun startRuntime() {
         // 发送/接收只是两个视图，开服务时总是把当前出件内容挂上去（没有就只开服务）。
         val prepared: WebShareSource? = try {
             prepareSharedSource()
@@ -285,7 +336,14 @@ class WebTransferManager(
             )
             srv = instance
             val boundPort = instance.start(PREFERRED_PORT)
-            val urls = localUrls(boundPort)
+            var urls = localUrls(boundPort)
+            if (urls.isEmpty() && hotspotKeepAlive) {
+                for (attempt in 0 until 15) {
+                    Thread.sleep(200L)
+                    urls = localUrls(boundPort)
+                    if (urls.isNotEmpty()) break
+                }
+            }
             if (urls.isEmpty()) {
                 quietly { instance.stop() }
                 synchronized(lock) {

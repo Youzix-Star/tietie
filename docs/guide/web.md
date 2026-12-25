@@ -4,7 +4,7 @@ title: 网页互传（HTTP Server）
 
 # 网页互传（HTTP Server）
 
-手机本地开一个 HTTP 服务，同一 Wi-Fi 下的设备用浏览器打开地址即可互传文件与文字，对方不用安装 NekoShare。
+手机本地开一个 HTTP 服务，同一 Wi-Fi 下的设备用浏览器打开地址即可互传文件与文字，对方不用安装 NekoShare。两台手机都没有共同 Wi-Fi 时，可用 [一碰搭热点](/guide/hotspot) 自动开热点、传配置并打开本网页。
 
 ## 使用
 

@@ -1,6 +1,7 @@
 package io.github.youzixstar.tietie
 
 import io.github.youzixstar.tietie.protocol.IncomingFile
+import io.github.youzixstar.tietie.protocol.TransferEnvelope
 
 enum class StatusTone { NEUTRAL, ACCENT, DANGER }
 
@@ -161,6 +162,36 @@ data class WebUiState(
     val speedCandles: List<SpeedCandle> = emptyList(),
 )
 
+enum class HotspotRole(val key: String) {
+    HOST("host"),
+    JOIN("join");
+
+    companion object {
+        fun fromKey(key: String?): HotspotRole = if (key == JOIN.key) JOIN else HOST
+    }
+}
+
+/** NFC-tap-triggered local-only hotspot + auto-join state. */
+data class HotspotUiState(
+    val role: HotspotRole = HotspotRole.HOST,
+    val hostActive: Boolean = false,
+    val hostStarting: Boolean = false,
+    val joining: Boolean = false,
+    val connected: Boolean = false,
+    val manualOnly: Boolean = false,
+    val ssid: String = "",
+    val passphrase: String = "",
+    val securityLabel: String = "",
+    /** Primary URL (host browser address, or verified URL on the join side). */
+    val url: String = "",
+    val peerTapped: Boolean = false,
+    val pendingInvite: TransferEnvelope.Payload.HotspotInvite? = null,
+    val statusText: String = "",
+    val statusTone: StatusTone = StatusTone.NEUTRAL,
+) {
+    val active: Boolean get() = hostActive || joining
+}
+
 data class TieTieUiState(
     val statusText: String = "",
     val statusTone: StatusTone = StatusTone.NEUTRAL,
@@ -184,4 +215,5 @@ data class TieTieUiState(
     val lan: LanUiState = LanUiState(),
     val mta: LanUiState = LanUiState(),
     val web: WebUiState = WebUiState(),
+    val hotspot: HotspotUiState = HotspotUiState(),
 )

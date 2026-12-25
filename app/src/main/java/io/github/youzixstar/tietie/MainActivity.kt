@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.content.ComponentName
 import android.app.role.RoleManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.nfc.cardemulation.CardEmulation
@@ -38,10 +39,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import io.github.youzixstar.tietie.audio.AudioTransferManager
+import io.github.youzixstar.tietie.hotspot.HotspotTransferManager
 import io.github.youzixstar.tietie.light.LightTransferManager
 import io.github.youzixstar.tietie.lansend.LanTransferManager
 import io.github.youzixstar.tietie.mutualshare.MtaTransferManager
 import io.github.youzixstar.tietie.webshare.WebTransferManager
+import io.github.youzixstar.tietie.ui.HotspotActions
 import io.github.youzixstar.tietie.ui.WebActions
 import io.github.youzixstar.tietie.ui.LanActions
 import io.github.youzixstar.tietie.ui.QrActions
@@ -144,6 +147,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var webManager: WebTransferManager
     private lateinit var webActions: WebActions
 
+    private lateinit var hotspotManager: HotspotTransferManager
+    private lateinit var hotspotActions: HotspotActions
+    private var readerHotspotJoin = false
+    private var pendingHotspotHostStart = false
+
     private val mtaPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
             val allGranted = grants.isNotEmpty() && grants.values.all { it }
@@ -236,6 +244,8 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    private fun webStateRunning(): Boolean = uiState.web.running
+
     private fun hasLocalNetworkPermission(): Boolean {
         if (Build.VERSION.SDK_INT < 37) return true
         return ContextCompat.checkSelfPermission(
@@ -275,6 +285,71 @@ class MainActivity : ComponentActivity() {
         } else {
             Logs.i(TAG, "requesting ACCESS_LOCAL_NETWORK permission for lan")
             localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }
+    }
+
+    private val hotspotHostPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+            if (pendingHotspotHostStart && hasHotspotHostPermissions()) {
+                pendingHotspotHostStart = false
+                hotspotManager.startHost()
+            } else {
+                pendingHotspotHostStart = false
+                hotspotManager.permissionDenied()
+            }
+        }
+
+    @SuppressLint("InlinedApi")
+    private fun requiredHotspotHostPermissions(): Array<String> {
+        val list = ArrayList<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            list += Manifest.permission.NEARBY_WIFI_DEVICES
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            list += Manifest.permission.ACCESS_FINE_LOCATION
+            list += Manifest.permission.ACCESS_COARSE_LOCATION
+        }
+        if (Build.VERSION.SDK_INT >= 37) {
+            list += Manifest.permission.ACCESS_LOCAL_NETWORK
+        }
+        return list.toTypedArray()
+    }
+
+    private fun hasHotspotHostPermissions(): Boolean = requiredHotspotHostPermissions().all { p ->
+        ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun onHotspotHostToggle() {
+        if (hotspotManager.isHostRunning()) {
+            hotspotManager.stopHost()
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            hotspotManager.startHost() // Emits the Android 8.0 requirement hint.
+            return
+        }
+        val wm = applicationContext.getSystemService(WifiManager::class.java)
+        if (wm != null && !wm.isWifiEnabled) {
+            hotspotManager.notifyWifiDisabled()
+            hotspotManager.openWifiSettings()
+            return
+        }
+        if (hasHotspotHostPermissions()) {
+            hotspotManager.startHost()
+        } else {
+            pendingHotspotHostStart = true
+            hotspotHostPermissionLauncher.launch(requiredHotspotHostPermissions())
+        }
+    }
+
+    private fun onHotspotTapJoin() {
+        val scanning: Boolean
+        synchronized(readerLock) { scanning = readerActive }
+        if (scanning) {
+            cancelReading()
+        } else {
+            readerHotspotJoin = true
+            hotspotManager.startJoinFromNfc()
+            startReading(hotspotPurpose = true)
         }
     }
 
@@ -366,6 +441,27 @@ class MainActivity : ComponentActivity() {
             onToggle = { onWebToggle() },
             onTabActive = { active -> webManager.setTabActive(active) },
         )
+        hotspotManager = HotspotTransferManager(this, webManager) { hotspotState ->
+            postUi {
+                uiState = uiState.copy(hotspot = hotspotState)
+                keepScreenOn(
+                    hotspotState.active || webStateRunning() || uiState.audio.running ||
+                        uiState.qr.running || uiState.lan.running || readerActive,
+                )
+            }
+        }
+        hotspotActions = HotspotActions(
+            onRoleChange = { role -> hotspotManager.setRole(role) },
+            onToggleHost = { onHotspotHostToggle() },
+            onTapJoin = { onHotspotTapJoin() },
+            onCancelJoin = { hotspotManager.cancelJoin() },
+            onOpenJoinedUrl = { hotspotManager.openJoinedUrl() },
+            onOpenWifiSettings = { hotspotManager.openWifiSettings() },
+            onCopy = { text -> copyText(text) },
+            onAcceptPendingInvite = { hotspotManager.acceptPendingInvite() },
+            onDismissPendingInvite = { hotspotManager.dismissPendingInvite() },
+            onTabActive = { active -> hotspotManager.setTabActive(active) },
+        )
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         initialOutboxText = store.getOutbox()
         Logs.i(
@@ -438,6 +534,7 @@ class MainActivity : ComponentActivity() {
                 qrActions = qrActions,
                 lanActions = lanActions,
                 mtaActions = mtaActions,
+                hotspotActions = hotspotActions,
             )
             }
         }
@@ -469,6 +566,7 @@ class MainActivity : ComponentActivity() {
         lanManager.onResume()
         mtaManager.onResume()
         webManager.onResume()
+        hotspotManager.onResume()
         updateRuntime()
     }
 
@@ -477,7 +575,13 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         getSharedPreferences(Store.PREFS_NAME, Context.MODE_PRIVATE)
             .unregisterOnSharedPreferenceChangeListener(prefsListener)
-        synchronized(readerLock) { readerActive = false }
+        val wasHotspotScan = synchronized(readerLock) {
+            val activeScan = readerHotspotJoin && !exchanging
+            readerActive = false
+            readerHotspotJoin = false
+            activeScan
+        }
+        if (wasHotspotScan) hotspotManager.cancelJoin()
         disableReaderMode()
         audioManager.stop()
         lightManager.stop()
@@ -485,6 +589,7 @@ class MainActivity : ComponentActivity() {
         lanManager.onPause()
         mtaManager.onPause()
         webManager.onPause()
+        hotspotManager.onPause()
         keepScreenOn(false)
         updateRuntime()
     }
@@ -496,6 +601,7 @@ class MainActivity : ComponentActivity() {
         qrManager.stop()
         lanManager.stop()
         mtaManager.stop()
+        hotspotManager.stop()
         webManager.stop()
         store.setTransferListener(null)
         disableReaderMode()
@@ -817,20 +923,22 @@ class MainActivity : ComponentActivity() {
         if (scanning) {
             cancelReading()
         } else {
-            startReading()
+            startReading(hotspotPurpose = false)
         }
     }
 
-    private fun startReading() {
+    private fun startReading(hotspotPurpose: Boolean = false) {
         val adapter = nfcAdapter
         Logs.i(TAG, "startReading requested adapter=${adapter != null} enabled=${adapter?.isEnabled}")
         if (adapter == null) {
             setStatus("这台手机没有 NFC", StatusTone.DANGER)
+            if (hotspotPurpose) hotspotManager.markTapFailed("这台手机没有 NFC")
             return
         }
         if (!adapter.isEnabled) {
             Logs.w(TAG, "startReading aborted: NFC is disabled")
             setStatus("NFC 未开启", StatusTone.ACCENT)
+            if (hotspotPurpose) hotspotManager.markTapFailed("NFC 未开启，请先开启 NFC")
             openNfcSettings()
             return
         }
@@ -841,6 +949,7 @@ class MainActivity : ComponentActivity() {
                 return
             }
             readerActive = true
+            readerHotspotJoin = hotspotPurpose
         }
         uiState = uiState.copy(nfcIssue = null, showNfcHelp = false)
         updateRuntime()
@@ -861,7 +970,11 @@ class MainActivity : ComponentActivity() {
             Logs.i(TAG, "reader mode enabled")
         } catch (e: RuntimeException) {
             Logs.e(TAG, "enableReaderMode failed", e)
-            synchronized(readerLock) { readerActive = false }
+            synchronized(readerLock) {
+                readerActive = false
+                readerHotspotJoin = false
+            }
+            if (hotspotPurpose) hotspotManager.markTapFailed("无法进入 NFC 读卡模式")
             keepScreenOn(false)
             updateRuntime()
             setStatus("无法进入读卡模式", StatusTone.DANGER)
@@ -869,10 +982,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cancelReading() {
+        val wasHotspotPurpose: Boolean
         synchronized(readerLock) {
             if (exchanging) return
+            wasHotspotPurpose = readerHotspotJoin
             readerActive = false
+            readerHotspotJoin = false
         }
+        if (wasHotspotPurpose) hotspotManager.cancelJoin()
         Logs.i(TAG, "reader cancelled by user")
         disableReaderMode()
         keepScreenOn(false)
@@ -897,8 +1014,9 @@ class MainActivity : ComponentActivity() {
                 "tag=$tag",
         )
 
+        val hotspotPurpose = synchronized(readerLock) { readerHotspotJoin }
         val session = try {
-            store.beginOutgoingSession()
+            if (hotspotPurpose) store.beginPassiveOutgoingSession() else store.beginOutgoingSession()
         } catch (e: RuntimeException) {
             Logs.e(TAG, "beginOutgoingSession failed in onTagDiscovered", e)
             postUi { finishReading("读取本地内容失败", null, null) }
@@ -1001,9 +1119,12 @@ class MainActivity : ComponentActivity() {
             "finishReading error=${error ?: "none"} issue=${issue ?: "none"} summary=$summary " +
                 "outgoingFile=${store.getOutgoingFile()} incomingFile=${store.getIncomingFile()}",
         )
+        val wasHotspotPurpose: Boolean
         synchronized(readerLock) {
+            wasHotspotPurpose = readerHotspotJoin
             readerActive = false
             exchanging = false
+            readerHotspotJoin = false
         }
         // Keep reader mode alive for a moment after finishing: both phones are
         // usually still touching, and releasing reader mode right away lets the
@@ -1026,6 +1147,16 @@ class MainActivity : ComponentActivity() {
                 nfcIssue = null,
                 showNfcHelp = false,
             )
+        }
+        if (wasHotspotPurpose) {
+            val invite = summary?.hotspotInvite
+            when {
+                error != null -> hotspotManager.markTapFailed(error)
+                invite != null -> hotspotManager.join(invite)
+                else -> hotspotManager.markTapFailed("对方未开启热点，请先让对方开热点")
+            }
+        } else if (error == null && summary?.hotspotInvite != null) {
+            hotspotManager.presentPendingInvite(summary.hotspotInvite)
         }
         refreshFromStore()
         updateRuntime()

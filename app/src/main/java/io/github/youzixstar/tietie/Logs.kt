@@ -200,6 +200,8 @@ object Logs {
                 "FILE(id=${value.transferId} name=${value.name} total=${value.totalSize} " +
                     "off=${value.offset} chunk=${value.data.size}B " +
                     "crc=${String.format(Locale.US, "%08X", Protocol.crc32(value.data))})"
+            is TransferEnvelope.Payload.HotspotInvite ->
+                "HOTSPOT(ssid=${value.ssid} port=${value.port} security=${value.security})"
         }
         return "ack=(id=${envelope.ack.transferId} off=${envelope.ack.offset}) payload=$payload"
     }

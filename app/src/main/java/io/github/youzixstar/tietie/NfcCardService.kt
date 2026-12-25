@@ -2,6 +2,7 @@ package io.github.youzixstar.tietie
 
 import android.nfc.cardemulation.HostApduService
 import android.os.Bundle
+import io.github.youzixstar.tietie.hotspot.HotspotInviteHolder
 import io.github.youzixstar.tietie.protocol.Apdus
 import io.github.youzixstar.tietie.protocol.CardSession
 import io.github.youzixstar.tietie.protocol.Protocol
@@ -40,6 +41,7 @@ class NfcCardService : HostApduService() {
 
         override fun onDelivered() {
             Logs.i(TAG, "session onDelivered (reader pulled every chunk and sent BYE)")
+            HotspotInviteHolder.notifyDelivered()
             try {
                 Store.get(this@NfcCardService).completeOutgoingSession(outgoing)
             } catch (e: RuntimeException) {
@@ -87,8 +89,14 @@ class NfcCardService : HostApduService() {
                     "extraKeys=${extras?.keySet()?.joinToString()}",
             )
             val store = Store.get(this)
+            val invite = HotspotInviteHolder.currentInvite
             val snapshot = try {
-                store.beginOutgoingSession()
+                if (invite != null) {
+                    Logs.i(TAG, "HCE session serving hotspot invite ssid='${invite.ssid}' port=${invite.port}")
+                    store.beginInviteOutgoingSession(invite)
+                } else {
+                    store.beginOutgoingSession()
+                }
             } catch (e: RuntimeException) {
                 Logs.e(TAG, "beginOutgoingSession failed; sending empty envelope", e)
                 null
