@@ -106,7 +106,7 @@ fun WelcomeScreen(
             )
         }
     }
-    val continueLabel = "进入贴贴"
+    val continueLabel = "进入 NekoShare"
     Box(
         modifier.fillMaxSize()
             .onGloballyPositioned { pageOrigin = it.positionInRoot() }
@@ -153,7 +153,7 @@ fun WelcomeScreen(
             }
             Box(Modifier.weight(40f).fillMaxWidth()) {
                 Text(
-                    text = "贴贴",
+                    text = "NekoShare",
                     fontWeight = FontWeight.Bold,
                     fontSize = 35.sp,
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 20.dp)

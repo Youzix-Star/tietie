@@ -693,7 +693,7 @@ private fun TieTieMainScreen(
         topBar = {
             GlassTopAppBar(
                 title = when (transferMode) {
-                    TransferMode.NFC -> "贴贴"
+                    TransferMode.NFC -> "NekoShare"
                     TransferMode.AUDIO -> "声波传输"
                     TransferMode.IMAGE -> "图片传真"
                     TransferMode.QR -> "二维码"
@@ -1938,9 +1938,9 @@ private fun NfcHelpDialog(
         title = "对方钱包抢了 NFC",
         summary = when (issue) {
             NfcIssue.PEER_WALLET_6A82 ->
-                "对方的钱包或门禁卡先应答了，贴贴的请求没送到。"
+                "对方的钱包或门禁卡先应答了，NekoShare 的请求没送到。"
             NfcIssue.PEER_MIFARE_NO_ISODEP ->
-                "对方在用门禁卡模式应答，贴贴连不上。"
+                "对方在用门禁卡模式应答，NekoShare 连不上。"
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

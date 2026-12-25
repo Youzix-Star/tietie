@@ -1,4 +1,4 @@
-# 贴贴数据链路协议 · TieTie Link v1
+# NekoShare 数据链路协议 · TieTie Link v1
 
 > 两台 Android 手机通过 NFC 贴一下，双向交换各自的数据。
 > 不联网、不用蓝牙、不用服务器。物理接触就是唯一信道。

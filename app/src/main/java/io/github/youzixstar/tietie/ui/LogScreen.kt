@@ -149,7 +149,7 @@ internal fun LogScreen(
                                         Toast.makeText(context, "剪贴板不可用", Toast.LENGTH_SHORT).show()
                                     } else {
                                         manager.setPrimaryClip(
-                                            ClipData.newPlainText("贴贴诊断日志", text),
+                                            ClipData.newPlainText("NekoShare 诊断日志", text),
                                         )
                                         Toast.makeText(
                                             context,
@@ -293,7 +293,7 @@ private fun shareLog(context: Context, scope: CoroutineScope) {
             val intent = Intent(Intent.ACTION_SEND)
                 .setType("text/plain")
                 .putExtra(Intent.EXTRA_STREAM, uri)
-                .putExtra(Intent.EXTRA_SUBJECT, "贴贴诊断日志")
+                .putExtra(Intent.EXTRA_SUBJECT, "NekoShare 诊断日志")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             context.startActivity(Intent.createChooser(intent, "分享诊断日志"))
         } catch (e: Exception) {

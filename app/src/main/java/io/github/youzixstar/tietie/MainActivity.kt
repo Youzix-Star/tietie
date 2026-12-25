@@ -982,7 +982,7 @@ class MainActivity : ComponentActivity() {
 
     private fun protocolErrorMessage(sw: Int): String = when (sw) {
         Protocol.SW_UNSUPPORTED, Protocol.SW_GENERIC ->
-            "对方未打开贴贴，或设备不兼容"
+            "对方未打开 NekoShare，或设备不兼容"
         Protocol.SW_TOO_LARGE -> "内容超出对方上限"
         Protocol.SW_BAD_CRC, Protocol.SW_BAD_LENGTH,
         Protocol.SW_BAD_SEQUENCE, Protocol.SW_BAD_STATE -> "交换中断，贴紧重试"
@@ -1202,7 +1202,7 @@ class MainActivity : ComponentActivity() {
             Logs.w(TAG, "copyText failed: clipboard service unavailable")
             return
         }
-        manager.setPrimaryClip(ClipData.newPlainText("贴贴", text))
+        manager.setPrimaryClip(ClipData.newPlainText("NekoShare", text))
         Logs.i(TAG, "copied text to clipboard (${text.toByteArray(Charsets.UTF_8).size}B)")
         Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show()
     }

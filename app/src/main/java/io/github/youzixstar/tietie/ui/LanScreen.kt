@@ -366,7 +366,7 @@ private fun LanDevicesCard(
                     text = if (lan.discovering || lan.statusText == "正在准备…") {
                         "正在搜索附近设备…"
                     } else {
-                        "没有发现设备，确认对方已打开 LocalSend 或贴贴的局域网页"
+                        "没有发现设备，确认对方已打开 LocalSend 或 NekoShare 的局域网"
                     },
                     style = MiuixTheme.textStyles.body2,
                     color = colors.onSurfaceSecondary,
@@ -470,7 +470,7 @@ private fun LanLocalCard(lan: LanUiState) {
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "对方打开 LocalSend 或贴贴的「局域网 · 发送」，选择这台设备即可发过来。",
+            text = "对方打开 LocalSend 或 NekoShare 的「局域网 · 发送」，选择这台设备即可发过来。",
             style = MiuixTheme.textStyles.body2,
             color = colors.onSurfaceSecondary,
         )

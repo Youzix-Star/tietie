@@ -600,7 +600,7 @@ class ImageFaxManager(
 
     fun saveReceivedToGallery(): String? {
         val bytes = synchronized(lock) { lastReceivedJpeg } ?: return null
-        val name = "tietie-" + System.currentTimeMillis() + ".jpg"
+        val name = "neko-" + System.currentTimeMillis() + ".jpg"
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
@@ -608,7 +608,7 @@ class ImageFaxManager(
                     put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
                     put(
                         MediaStore.MediaColumns.RELATIVE_PATH,
-                        Environment.DIRECTORY_PICTURES + "/TieTie",
+                        Environment.DIRECTORY_PICTURES + "/NekoShare",
                     )
                 }
                 val uri = context.contentResolver.insert(
@@ -620,11 +620,11 @@ class ImageFaxManager(
                     true
                 } ?: false
                 if (!written) return null
-                "相册/Pictures/TieTie/$name"
+                "相册/Pictures/NekoShare/$name"
             } else {
                 @Suppress("DEPRECATION")
                 val base = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES)
-                val dir = File(base, "TieTie").apply { mkdirs() }
+                val dir = File(base, "NekoShare").apply { mkdirs() }
                 val file = File(dir, name)
                 file.writeBytes(bytes)
                 file.absolutePath

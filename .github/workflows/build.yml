@@ -170,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           test -f dist/app-release.apk
-          APK="tietie-${TAG}.apk"
+          APK="NekoShare-${TAG}.apk"
           cp dist/app-release.apk "$APK"
           sha256sum "$APK" > "${APK}.sha256"
           echo "Release asset: $APK ($(stat -c%s "$APK") bytes)"
@@ -181,7 +181,7 @@ jobs:
           else
             gh release create "$TAG" "$APK" "${APK}.sha256" \
               --repo "$REPO" \
-              --title "贴贴 ${TAG}" \
+              --title "NekoShare ${TAG}" \
               --generate-notes \
               --verify-tag
           fi

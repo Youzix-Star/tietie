@@ -260,7 +260,7 @@ internal fun AboutScreen(
                 NoteBlockMark(egg, 88.dp)
             }
             Text(
-                text = "贴贴",
+                text = "NekoShare",
                 fontSize = 35.sp,
                 fontWeight = FontWeight.Bold,
                 color = colors.onSurface,
