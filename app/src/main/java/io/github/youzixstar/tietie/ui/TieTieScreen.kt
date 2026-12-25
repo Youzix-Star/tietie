@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -241,7 +242,8 @@ fun TieTieApp(
             TransferMode,
             (TransferMode) -> Unit,
             (() -> Unit)?,
-        ) -> Unit = { mode, onModeChange, onBack ->
+            Boolean,
+        ) -> Unit = { mode, onModeChange, onBack, showBottomBar ->
             TieTieMainScreen(
                 state = state,
                 isDark = isDark,
@@ -284,6 +286,7 @@ fun TieTieApp(
                 },
                 onNavigateBack = onBack,
                 handleBackToNfc = onBack == null,
+                showBottomBar = showBottomBar,
             )
         }
 
@@ -313,7 +316,7 @@ fun TieTieApp(
                 effects = navEffects,
             ) {
                 entry<TieTieRoute.Main> {
-                    mainHost(transferMode, { transferMode = it }, null)
+                    mainHost(transferMode, { transferMode = it }, null, true)
                 }
                 entry<TieTieRoute.About> {
                     AboutScreen(
@@ -358,6 +361,7 @@ fun TieTieApp(
                             stopAllServices()
                             backStack.removeLastOrNull()
                         },
+                        false,
                     )
                 }
             }
@@ -551,6 +555,7 @@ private fun TieTieMainScreen(
     onSelectOtherMode: (TransferMode) -> Unit,
     onNavigateBack: (() -> Unit)? = null,
     handleBackToNfc: Boolean = true,
+    showBottomBar: Boolean = true,
 ) {
     val colors = MiuixTheme.colorScheme
     val contentBackdrop = rememberTieTieBackdrop()
@@ -867,7 +872,8 @@ private fun TieTieMainScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .imePadding(),
+                    .imePadding()
+                    .then(if (showBottomBar) Modifier else Modifier.navigationBarsPadding()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 when (transferMode) {
@@ -929,22 +935,24 @@ private fun TieTieMainScreen(
 
                     TransferMode.MORE -> Unit
                 }
-                TransferModeBar(
-                    mode = transferMode,
-                    backdrop = contentBackdrop,
-                    style = glassStyle,
-                    onSelect = { target ->
-                        if (target != transferMode) {
-                            if (audio.running && target != TransferMode.AUDIO) onAudioToggle()
-                            if (web.running && target != TransferMode.WEB) webActions.onToggle()
-                            if (qr.running && target != TransferMode.QR) qrActions.onToggle()
-                            if (lan.running && target != TransferMode.LAN) lanActions.onToggle()
-                            if (mta.running && target != TransferMode.MTA) mtaActions.onToggle()
-                            focusManager.clearFocus()
-                            onTransferModeChange(target)
-                        }
-                    },
-                )
+                if (showBottomBar) {
+                    TransferModeBar(
+                        mode = transferMode,
+                        backdrop = contentBackdrop,
+                        style = glassStyle,
+                        onSelect = { target ->
+                            if (target != transferMode) {
+                                if (audio.running && target != TransferMode.AUDIO) onAudioToggle()
+                                if (web.running && target != TransferMode.WEB) webActions.onToggle()
+                                if (qr.running && target != TransferMode.QR) qrActions.onToggle()
+                                if (lan.running && target != TransferMode.LAN) lanActions.onToggle()
+                                if (mta.running && target != TransferMode.MTA) mtaActions.onToggle()
+                                focusManager.clearFocus()
+                                onTransferModeChange(target)
+                            }
+                        },
+                    )
+                }
             }
         },
     ) { innerPadding ->
