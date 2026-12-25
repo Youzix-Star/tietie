@@ -659,38 +659,36 @@ private fun TieTieMainScreen(
             if (page == 1) focusManager.clearFocus()
         }
     }
+    // 注意：这些 effect 的 key 只有 pagerState，闭包里捕获的 state 不会随重组更新。
+    // 不能拿 state.xxx.role 做去重判断，否则滑回初始页时会被误判为“未变化”而不同步，
+    // 导致底部悬浮按钮仍停留在旧角色。setRole 本身幂等，这里直接在停稳后无条件写回。
     LaunchedEffect(audioPagerState) {
         snapshotFlow { audioPagerState.settledPage }.collect { page ->
-            val role = if (page == 1) AudioRole.RECEIVE else AudioRole.SEND
-            if (role != state.audio.role) onAudioRoleChange(role)
+            onAudioRoleChange(if (page == 1) AudioRole.RECEIVE else AudioRole.SEND)
             if (page == 1) focusManager.clearFocus()
         }
     }
     LaunchedEffect(imagePagerState) {
         snapshotFlow { imagePagerState.settledPage }.collect { page ->
-            val role = if (page == 1) ImageFaxRole.RECEIVE else ImageFaxRole.SEND
-            if (role != state.imageFax.role) imageFaxActions.onRoleChange(role)
+            imageFaxActions.onRoleChange(if (page == 1) ImageFaxRole.RECEIVE else ImageFaxRole.SEND)
             if (page == 1) focusManager.clearFocus()
         }
     }
     LaunchedEffect(qrPagerState) {
         snapshotFlow { qrPagerState.settledPage }.collect { page ->
-            val role = if (page == 1) QrRole.RECEIVE else QrRole.SEND
-            if (role != state.qr.role) qrActions.onRoleChange(role)
+            qrActions.onRoleChange(if (page == 1) QrRole.RECEIVE else QrRole.SEND)
             if (page == 1) focusManager.clearFocus()
         }
     }
     LaunchedEffect(lanPagerState) {
         snapshotFlow { lanPagerState.settledPage }.collect { page ->
-            val role = if (page == 1) LanRole.RECEIVE else LanRole.SEND
-            if (role != state.lan.role) lanActions.onRoleChange(role)
+            lanActions.onRoleChange(if (page == 1) LanRole.RECEIVE else LanRole.SEND)
             if (page == 1) focusManager.clearFocus()
         }
     }
     LaunchedEffect(mtaPagerState) {
         snapshotFlow { mtaPagerState.settledPage }.collect { page ->
-            val role = if (page == 1) LanRole.RECEIVE else LanRole.SEND
-            if (role != state.mta.role) mtaActions.onRoleChange(role)
+            mtaActions.onRoleChange(if (page == 1) LanRole.RECEIVE else LanRole.SEND)
             if (page == 1) focusManager.clearFocus()
         }
     }
