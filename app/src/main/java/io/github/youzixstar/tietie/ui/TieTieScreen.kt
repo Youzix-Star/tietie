@@ -72,6 +72,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.NavigationBar
@@ -91,10 +93,16 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
 import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
+import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
+import top.yukonga.miuix.kmp.glass.glassPopupAnchor
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Close1
@@ -133,6 +141,7 @@ import io.github.youzixstar.tietie.formatTime
 import io.github.youzixstar.tietie.protocol.IncomingFile
 import io.github.youzixstar.tietie.protocol.Protocol
 import io.github.youzixstar.tietie.protocol.Utf8
+import io.github.youzixstar.tietie.qrxfer.QrSettings
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
@@ -156,9 +165,6 @@ internal sealed interface TieTieRoute : NavKey {
 
     @Serializable
     data object Logs : TieTieRoute
-
-    @Serializable
-    data object More : TieTieRoute
 
     /** 「更多」页里其余传输方式的独立页面，携带模式名供展开转场绑定来源。 */
     @Serializable
@@ -217,6 +223,9 @@ fun TieTieApp(
         }
 
         var transferMode by remember { mutableStateOf(TransferMode.NFC) }
+        val menuAnchor = rememberGlassPopupAnchor()
+        var showSettingsMenu by remember { mutableStateOf(false) }
+        var showCustomChunkDialog by remember { mutableStateOf(false) }
         val pageBackground = if (isDark) Color(0xFF0D0D0F) else Color.White
         val modeExpansion = remember(pageBackground) {
             NavTransitions.expansion(containerColor = pageBackground)
@@ -231,9 +240,8 @@ fun TieTieApp(
         val mainHost: @Composable (
             TransferMode,
             (TransferMode) -> Unit,
-            () -> Unit,
             (() -> Unit)?,
-        ) -> Unit = { mode, onModeChange, onMore, onBack ->
+        ) -> Unit = { mode, onModeChange, onBack ->
             TieTieMainScreen(
                 state = state,
                 isDark = isDark,
@@ -260,7 +268,20 @@ fun TieTieApp(
                 qrActions = qrActions,
                 lanActions = lanActions,
                 mtaActions = mtaActions,
-                onOpenMore = onMore,
+                menuAnchor = menuAnchor,
+                onToggleSettingsMenu = { showSettingsMenu = !showSettingsMenu },
+                onSelectOtherMode = { target ->
+                    if (target == TransferMode.AUDIO || target == TransferMode.QR || target == TransferMode.MTA) {
+                        if (state.audio.running) onAudioToggle()
+                        if (state.web.running) webActions.onToggle()
+                        if (state.qr.running) qrActions.onToggle()
+                        if (state.lan.running) lanActions.onToggle()
+                        if (state.mta.running) mtaActions.onToggle()
+                        transferMode = TransferMode.MORE
+                        val destination = TieTieRoute.Mode(target.name)
+                        if (backStack.lastOrNull() != destination) backStack.add(destination)
+                    }
+                },
                 onNavigateBack = onBack,
                 handleBackToNfc = onBack == null,
             )
@@ -292,15 +313,7 @@ fun TieTieApp(
                 effects = navEffects,
             ) {
                 entry<TieTieRoute.Main> {
-                    mainHost(
-                        transferMode,
-                        { transferMode = it },
-                        {
-                            stopAllServices()
-                            backStack.add(TieTieRoute.More)
-                        },
-                        null,
-                    )
+                    mainHost(transferMode, { transferMode = it }, null)
                 }
                 entry<TieTieRoute.About> {
                     AboutScreen(
@@ -328,74 +341,148 @@ fun TieTieApp(
                         onClose = { backStack.removeLastOrNull() },
                     )
                 }
-                entry<TieTieRoute.More> {
-                    MoreScreen(
-                        state = state,
-                        currentMode = transferMode,
-                        isDark = isDark,
-                        glassStyle = glassStyle,
-                        pageBackdrop = pageBackdrop,
-                        onBack = { backStack.removeLastOrNull() },
-                        onSelectMode = { target ->
-                            if (state.audio.running && target != TransferMode.AUDIO) onAudioToggle()
-                            if (state.web.running && target != TransferMode.WEB) webActions.onToggle()
-                            if (state.qr.running && target != TransferMode.QR) qrActions.onToggle()
-                            if (state.lan.running && target != TransferMode.LAN) lanActions.onToggle()
-                            if (state.mta.running && target != TransferMode.MTA) mtaActions.onToggle()
-                            when (target) {
-                                // 声波 / 二维码 / 互传：推入独立页面，由 Miuix 展开转场从列表项一镜到底
-                                TransferMode.AUDIO, TransferMode.QR, TransferMode.MTA -> {
-                                    val destination = TieTieRoute.Mode(target.name)
-                                    if (backStack.lastOrNull() != destination) backStack.add(destination)
-                                }
-                                // 底栏的 NFC / 网页 / 互联网：回到主页对应模式
-                                else -> {
-                                    transferMode = target
-                                    backStack.removeLastOrNull()
-                                }
-                            }
-                        },
-                        onChunkKbChange = onChunkKbChange,
-                        onQrFrameBytesChange = qrActions.onFrameBytesChange,
-                        onQrFpsChange = qrActions.onFpsChange,
-                        onMonetChange = onMonetChange,
-                        onAutoUpdateChange = onAutoUpdateChange,
-                        onOpenAbout = { backStack.add(TieTieRoute.About) },
-                    )
-                }
                 entry<TieTieRoute.Mode>(transition = modeExpansion) { route ->
                     val mode = remember(route) { TransferMode.valueOf(route.mode) }
                     mainHost(
                         mode,
                         { target ->
-                            // 在模式页点底栏切到 NFC / 网页 / 互联网：回主页并切模式
-                            transferMode = target
-                            while (true) {
-                                val top = backStack.lastOrNull()
-                                if (top is TieTieRoute.Mode || top is TieTieRoute.More) {
-                                    backStack.removeLastOrNull()
-                                } else {
-                                    break
-                                }
-                            }
-                        },
-                        {
-                            // 点底栏「更多」：停止传输并反向缩回下方「更多」页的列表项
+                            // 在独立模式页点底栏：回到主页对应模式（NFC / 网页 / 互联网 / 内嵌「更多」页）
                             stopAllServices()
-                            if (backStack.size >= 2 && backStack[backStack.size - 2] is TieTieRoute.More) {
+                            transferMode = target
+                            if (backStack.lastOrNull() is TieTieRoute.Mode) {
                                 backStack.removeLastOrNull()
-                            } else {
-                                backStack.removeLastOrNull()
-                                backStack.add(TieTieRoute.More)
                             }
                         },
                         {
-                            // 顶栏返回：停止传输并按原入口缩回列表项
+                            // 顶栏返回：停止传输并按原入口缩回「更多」列表项
                             stopAllServices()
                             backStack.removeLastOrNull()
                         },
                     )
                 }
+            }
+
+            val menuMode = (backStack.lastOrNull() as? TieTieRoute.Mode)
+                ?.let { route -> runCatching { TransferMode.valueOf(route.mode) }.getOrNull() }
+                ?: transferMode
+            val monetSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val chunkPresets = listOf(4, 8, 16, 32, 48, 63)
+            val isPreset = state.chunkKb in chunkPresets
+            GlassIconDropdownMenu(
+                show = showSettingsMenu,
+                onDismissRequest = { showSettingsMenu = false },
+                anchor = menuAnchor,
+                anchorContent = {
+                    Icon(
+                        imageVector = MiuixIcons.Symbol.More.toImageVector(),
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        tint = colors.onSurface,
+                    )
+                },
+                entries = buildList {
+                    val pageItems = buildList {
+                        if (menuMode == TransferMode.NFC) {
+                            add(
+                                DropdownItem(
+                                    text = "单次传输大小",
+                                    summary = "${state.chunkKb} KB / 次",
+                                    children = chunkPresets.map { kb ->
+                                        DropdownItem(
+                                            text = "$kb KB",
+                                            selected = state.chunkKb == kb,
+                                            onClick = { onChunkKbChange(kb) },
+                                        )
+                                    } + listOf(
+                                        DropdownItem(
+                                            text = "自定义…",
+                                            selected = !isPreset,
+                                            onClick = { showCustomChunkDialog = true },
+                                        ),
+                                    ),
+                                ),
+                            )
+                        }
+                        if (menuMode == TransferMode.QR && state.qr.role == QrRole.SEND) {
+                            val qr = state.qr
+                            val qrEditable = !qr.running
+                            add(
+                                DropdownItem(
+                                    text = "每帧字节",
+                                    summary = "${qr.frameBytes} B",
+                                    enabled = qrEditable,
+                                    children = QrSettings.FRAME_BYTES_OPTIONS.map { bytes ->
+                                        DropdownItem(
+                                            text = "$bytes B",
+                                            selected = qr.frameBytes == bytes,
+                                            enabled = qrEditable,
+                                            onClick = { qrActions.onFrameBytesChange(bytes) },
+                                        )
+                                    },
+                                ),
+                            )
+                            add(
+                                DropdownItem(
+                                    text = "帧率",
+                                    summary = "${qr.fps} fps",
+                                    enabled = qrEditable,
+                                    children = QrSettings.FPS_OPTIONS.map { fps ->
+                                        DropdownItem(
+                                            text = "$fps fps",
+                                            selected = qr.fps == fps,
+                                            enabled = qrEditable,
+                                            onClick = { qrActions.onFpsChange(fps) },
+                                        )
+                                    },
+                                ),
+                            )
+                        }
+                    }
+                    if (pageItems.isNotEmpty()) add(DropdownEntry(items = pageItems))
+                    add(
+                        DropdownEntry(
+                            items = listOf(
+                                DropdownItem(
+                                    text = "Monet 颜色",
+                                    summary = if (monetSupported) "跟随系统壁纸取色" else "需要 Android 12",
+                                    enabled = monetSupported,
+                                    selected = monetSupported && state.monet,
+                                    onClick = if (monetSupported) {
+                                        { onMonetChange(!state.monet) }
+                                    } else {
+                                        null
+                                    },
+                                ),
+                                DropdownItem(
+                                    text = "自动检查更新",
+                                    selected = state.autoUpdate,
+                                    onClick = { onAutoUpdateChange(!state.autoUpdate) },
+                                ),
+                                DropdownItem(
+                                    text = "关于",
+                                    summary = "v${BuildConfig.VERSION_NAME}",
+                                    onClick = {
+                                        showSettingsMenu = false
+                                        backStack.add(TieTieRoute.About)
+                                    },
+                                ),
+                            ),
+                        ),
+                    )
+                },
+                backdrop = pageBackdrop,
+            )
+
+            if (showCustomChunkDialog) {
+                CustomChunkDialog(
+                    currentKb = state.chunkKb,
+                    backdrop = pageBackdrop,
+                    onDismiss = { showCustomChunkDialog = false },
+                    onConfirm = { kb ->
+                        showCustomChunkDialog = false
+                        onChunkKbChange(kb)
+                    },
+                )
             }
 
           }
@@ -411,7 +498,7 @@ fun TieTieApp(
     }
 }
 
-internal enum class TransferMode { NFC, AUDIO, WEB, QR, LAN, MTA }
+internal enum class TransferMode { NFC, AUDIO, WEB, QR, LAN, MTA, MORE }
 
 private val NfcNavIcon: ImageVector by lazy {
     ImageVector.Builder(
@@ -459,7 +546,9 @@ private fun TieTieMainScreen(
     qrActions: QrActions,
     lanActions: LanActions,
     mtaActions: LanActions,
-    onOpenMore: () -> Unit,
+    menuAnchor: GlassPopupAnchor,
+    onToggleSettingsMenu: () -> Unit,
+    onSelectOtherMode: (TransferMode) -> Unit,
     onNavigateBack: (() -> Unit)? = null,
     handleBackToNfc: Boolean = true,
 ) {
@@ -478,6 +567,7 @@ private fun TieTieMainScreen(
     val lanReceiveListState = rememberLazyListState()
     val mtaSendListState = rememberLazyListState()
     val mtaReceiveListState = rememberLazyListState()
+    val moreListState = rememberLazyListState()
     val nfcPagerState = rememberPagerState(
         initialPage = if (state.outboxMode == OutboxMode.FILE) 1 else 0,
         pageCount = { 2 },
@@ -535,6 +625,7 @@ private fun TieTieMainScreen(
         TransferMode.QR -> qrPagerState
         TransferMode.LAN -> lanPagerState
         TransferMode.MTA -> mtaPagerState
+        TransferMode.MORE -> nfcPagerState
     }
     val canScrollBackward by remember(
         transferMode,
@@ -570,8 +661,9 @@ private fun TieTieMainScreen(
                 transferMode == TransferMode.QR -> qrReceiveListState
                 transferMode == TransferMode.LAN && lanPagerState.currentPage == 0 -> lanSendListState
                 transferMode == TransferMode.LAN -> lanReceiveListState
-                mtaPagerState.currentPage == 0 -> mtaSendListState
-                else -> mtaReceiveListState
+                transferMode == TransferMode.MTA && mtaPagerState.currentPage == 0 -> mtaSendListState
+                transferMode == TransferMode.MTA -> mtaReceiveListState
+                else -> moreListState
             }
             active.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f
         }
@@ -655,6 +747,7 @@ private fun TieTieMainScreen(
                     TransferMode.QR -> "二维码"
                     TransferMode.LAN -> "局域网"
                     TransferMode.MTA -> "互传联盟"
+                    TransferMode.MORE -> "更多"
                 },
                 isContentScrolled = canScrollBackward,
                 expandable = true,
@@ -662,6 +755,28 @@ private fun TieTieMainScreen(
                 backdrop = contentBackdrop,
                 scrollBehavior = scrollBehavior,
                 style = glassStyle,
+                actions = {
+                    GlassIconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleSettingsMenu()
+                        },
+                        modifier = Modifier.glassPopupAnchor(
+                            anchor = menuAnchor,
+                            cornerRadius = GlassTopAppBarDefaults.ButtonSize / 2,
+                            floating = true,
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.More.toImageVector(),
+                            contentDescription = "设置",
+                            modifier = Modifier
+                                .size(24.dp)
+                                .glassPopupAnchorContent(menuAnchor),
+                            tint = colors.onSurface,
+                        )
+                    }
+                },
                 navigationIcon = {
                     if (onNavigateBack != null) {
                         GlassIconButton(onClick = onNavigateBack) {
@@ -677,7 +792,8 @@ private fun TieTieMainScreen(
                 bottomContent = {
                     val tabs = when (transferMode) {
                         TransferMode.NFC -> listOf("文字", "文件")
-                        TransferMode.AUDIO, TransferMode.WEB, TransferMode.QR, TransferMode.LAN, TransferMode.MTA -> listOf("发送", "接收")
+                        TransferMode.MORE -> emptyList()
+                        else -> listOf("发送", "接收")
                     }
                     val onSelectTab: (Int) -> Unit = { index ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -717,28 +833,32 @@ private fun TieTieMainScreen(
                                 scope.launch { mtaPagerState.animateScrollToPage(index) }
                                 mtaActions.onRoleChange(if (index == 1) LanRole.RECEIVE else LanRole.SEND)
                             }
+
+                            TransferMode.MORE -> Unit
                         }
                     }
-                    val tabModifier = Modifier
-                        .padding(horizontal = 24.dp)
-                        .padding(top = 2.dp, bottom = 12.dp)
-                    if (contentBackdrop != null) {
-                        GlassSegmentedTabRow(
-                            tabs = tabs,
-                            selectedIndex = activePager.currentPage,
-                            onSelect = onSelectTab,
-                            backdrop = contentBackdrop,
-                            style = glassStyle,
-                            modifier = tabModifier,
-                        )
-                    } else {
-                        // Android 13 以下没有玻璃材质，退回 Miuix 基础分段标签。
-                        TabRow(
-                            tabs = tabs,
-                            selectedTabIndex = activePager.currentPage,
-                            onTabSelected = onSelectTab,
-                            modifier = tabModifier,
-                        )
+                    if (tabs.isNotEmpty()) {
+                        val tabModifier = Modifier
+                            .padding(horizontal = 24.dp)
+                            .padding(top = 2.dp, bottom = 12.dp)
+                        if (contentBackdrop != null) {
+                            GlassSegmentedTabRow(
+                                tabs = tabs,
+                                selectedIndex = activePager.currentPage,
+                                onSelect = onSelectTab,
+                                backdrop = contentBackdrop,
+                                style = glassStyle,
+                                modifier = tabModifier,
+                            )
+                        } else {
+                            // Android 13 以下没有玻璃材质，退回 Miuix 基础分段标签。
+                            TabRow(
+                                tabs = tabs,
+                                selectedTabIndex = activePager.currentPage,
+                                onTabSelected = onSelectTab,
+                                modifier = tabModifier,
+                            )
+                        }
                     }
                 },
             )
@@ -806,6 +926,8 @@ private fun TieTieMainScreen(
                         backdrop = contentBackdrop,
                         onToggle = mtaActions.onToggle,
                     )
+
+                    TransferMode.MORE -> Unit
                 }
                 TransferModeBar(
                     mode = transferMode,
@@ -821,10 +943,6 @@ private fun TieTieMainScreen(
                             focusManager.clearFocus()
                             onTransferModeChange(target)
                         }
-                    },
-                    onOpenMore = {
-                        focusManager.clearFocus()
-                        onOpenMore()
                     },
                 )
             }
@@ -1076,6 +1194,13 @@ private fun TieTieMainScreen(
                         )
                     }
                 }
+
+                TransferMode.MORE -> MorePage(
+                    listState = moreListState,
+                    scrollBehavior = scrollBehavior,
+                    innerPadding = innerPadding,
+                    onSelectMode = onSelectOtherMode,
+                )
             }
         }
     }
@@ -1088,28 +1213,22 @@ internal fun TransferModeBar(
     mode: TransferMode,
     backdrop: Backdrop?,
     style: GlassStyle,
-    moreSelected: Boolean = false,
     onSelect: (TransferMode) -> Unit,
-    onOpenMore: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val selected = if (moreSelected) {
-        3
-    } else {
-        when (mode) {
-            TransferMode.NFC -> 0
-            TransferMode.WEB -> 1
-            TransferMode.LAN -> 2
-            else -> 3
-        }
+    val selected = when (mode) {
+        TransferMode.NFC -> 0
+        TransferMode.WEB -> 1
+        TransferMode.LAN -> 2
+        else -> 3
     }
     val onSelectIndex: (Int) -> Unit = { index ->
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         when (index) {
-            0 -> if (moreSelected || mode != TransferMode.NFC) onSelect(TransferMode.NFC)
-            1 -> if (moreSelected || mode != TransferMode.WEB) onSelect(TransferMode.WEB)
-            2 -> if (moreSelected || mode != TransferMode.LAN) onSelect(TransferMode.LAN)
-            else -> if (!moreSelected) onOpenMore()
+            0 -> if (mode != TransferMode.NFC) onSelect(TransferMode.NFC)
+            1 -> if (mode != TransferMode.WEB) onSelect(TransferMode.WEB)
+            2 -> if (mode != TransferMode.LAN) onSelect(TransferMode.LAN)
+            else -> if (mode != TransferMode.MORE) onSelect(TransferMode.MORE)
         }
     }
     if (backdrop != null) {
@@ -1133,7 +1252,7 @@ internal fun TransferModeBar(
                 GlassNavigationItem(
                     icon = MiuixIcons.Symbol.More.toImageVector(),
                     label = "更多",
-                    contentDescription = "更多传输方式与设置",
+                    contentDescription = "更多传输方式",
                 ),
             ),
             selectedIndex = selected,
