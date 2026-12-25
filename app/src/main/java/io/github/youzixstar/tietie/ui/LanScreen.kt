@@ -86,6 +86,23 @@ class LanActions(
     val onPinDismiss: () -> Unit,
 )
 
+/** Text overrides so the Mutual Transfer Alliance tab can reuse the LAN pages. */
+internal data class LanPageLabels(
+    val statusTitle: String = "局域网",
+    val emptySearching: String = "正在搜索附近设备…",
+    val emptyHint: String = "没有发现设备，确认对方已打开 LocalSend 或 NekoShare 的局域网",
+    val localTitle: String = "本机设备名",
+    val localHint: String = "对方打开 LocalSend 或 NekoShare 的「局域网 · 发送」，选择这台设备即可发过来。",
+)
+
+internal val MtaPageLabels = LanPageLabels(
+    statusTitle = "互传联盟",
+    emptySearching = "正在搜索附近开启互传的设备…",
+    emptyHint = "没有发现设备，确认对方已打开系统「互传」并允许被附近设备发现",
+    localTitle = "本机设备名（互传）",
+    localHint = "对方在系统「互传」里选择这台设备，或从发送页选择附近设备即可传输。首次连接可能需要对方确认热点。",
+)
+
 @Composable
 internal fun LanSendPage(
     state: TieTieUiState,
@@ -101,10 +118,12 @@ internal fun LanSendPage(
     onPickFile: () -> Unit,
     onClearOutgoingFile: () -> Unit,
     onRestartOutgoingFile: () -> Unit,
+    lanState: LanUiState = state.lan,
+    labels: LanPageLabels = LanPageLabels(),
 ) {
     val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
-    val lan = state.lan
+    val lan = lanState
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -120,11 +139,12 @@ internal fun LanSendPage(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "status") {
-            LanStatusCard(lan)
+            LanStatusCard(lan, labels.statusTitle)
         }
         item(key = "devices") {
             LanDevicesCard(
                 lan = lan,
+                labels = labels,
                 onSelect = actions.onSelectDevice,
                 onRefresh = actions.onRefresh,
             )
@@ -190,9 +210,11 @@ internal fun LanReceivePage(
     onOpenFile: (HistoryEntry) -> Unit,
     onShareFile: (HistoryEntry) -> Unit,
     onCopyText: (String) -> Unit,
+    lanState: LanUiState = state.lan,
+    labels: LanPageLabels = LanPageLabels(),
 ) {
     val colors = MiuixTheme.colorScheme
-    val lan = state.lan
+    val lan = lanState
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -208,10 +230,10 @@ internal fun LanReceivePage(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "status") {
-            LanStatusCard(lan)
+            LanStatusCard(lan, labels.statusTitle)
         }
         item(key = "local") {
-            LanLocalCard(lan)
+            LanLocalCard(lan, labels)
         }
         if (lan.elapsedMs > 0L || lan.transferTotal > 0L) {
             item(key = "metrics") {
@@ -257,7 +279,7 @@ internal fun LanReceivePage(
 }
 
 @Composable
-private fun LanStatusCard(lan: LanUiState) {
+private fun LanStatusCard(lan: LanUiState, title: String = "局域网") {
     val colors = MiuixTheme.colorScheme
     val dotColor by animateColorAsState(
         targetValue = when (lan.statusTone) {
@@ -282,7 +304,7 @@ private fun LanStatusCard(lan: LanUiState) {
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = "局域网",
+                    text = title,
                     style = MiuixTheme.textStyles.subtitle,
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
@@ -336,6 +358,7 @@ private fun LanStatusCard(lan: LanUiState) {
 @Composable
 private fun LanDevicesCard(
     lan: LanUiState,
+    labels: LanPageLabels = LanPageLabels(),
     onSelect: (String) -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -363,10 +386,10 @@ private fun LanDevicesCard(
             Spacer(Modifier.height(8.dp))
             if (lan.devices.isEmpty()) {
                 Text(
-                    text = if (lan.discovering || lan.statusText == "正在准备…") {
-                        "正在搜索附近设备…"
+                    text = if (lan.discovering || lan.statusText == "正在搜索附近设备…") {
+                        labels.emptySearching
                     } else {
-                        "没有发现设备，确认对方已打开 LocalSend 或 NekoShare 的局域网"
+                        labels.emptyHint
                     },
                     style = MiuixTheme.textStyles.body2,
                     color = colors.onSurfaceSecondary,
@@ -407,7 +430,10 @@ private fun LanDevicesCard(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                val detail = listOf(device.model, "${device.ip}:${device.port}")
+                                val detail = listOf(
+                                    device.model,
+                                    if (device.ip.isNotBlank()) "${device.ip}:${device.port}" else "",
+                                )
                                     .filter { it.isNotBlank() }
                                     .joinToString(" · ")
                                 if (detail.isNotEmpty()) {
@@ -438,7 +464,7 @@ private fun LanDevicesCard(
 }
 
 @Composable
-private fun LanLocalCard(lan: LanUiState) {
+private fun LanLocalCard(lan: LanUiState, labels: LanPageLabels = LanPageLabels()) {
     val colors = MiuixTheme.colorScheme
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
@@ -455,7 +481,7 @@ private fun LanLocalCard(lan: LanUiState) {
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "本机设备名",
+                    text = labels.localTitle,
                     style = MiuixTheme.textStyles.footnote1,
                     color = colors.onSurfaceSecondary,
                 )
@@ -470,7 +496,7 @@ private fun LanLocalCard(lan: LanUiState) {
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "对方打开 LocalSend 或 NekoShare 的「局域网 · 发送」，选择这台设备即可发过来。",
+            text = labels.localHint,
             style = MiuixTheme.textStyles.body2,
             color = colors.onSurfaceSecondary,
         )

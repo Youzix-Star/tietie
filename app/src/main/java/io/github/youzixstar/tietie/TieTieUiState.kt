@@ -177,4 +177,5 @@ data class TieTieUiState(
     val imageFax: ImageFaxUiState = ImageFaxUiState(),
     val qr: QrUiState = QrUiState(),
     val lan: LanUiState = LanUiState(),
+    val mta: LanUiState = LanUiState(),
 )

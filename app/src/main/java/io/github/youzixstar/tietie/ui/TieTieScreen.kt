@@ -108,6 +108,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.File
 import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.Scan
+import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.SoundWave
 import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
@@ -191,6 +192,7 @@ fun TieTieApp(
     imageFaxActions: ImageFaxActions,
     qrActions: QrActions,
     lanActions: LanActions,
+    mtaActions: LanActions,
 ) {
     TieTieTheme(monet = state.monet) {
         val isDark = isSystemInDarkTheme()
@@ -241,6 +243,7 @@ fun TieTieApp(
                     if (state.imageFax.running) imageFaxActions.onToggle()
                     if (state.qr.running) qrActions.onToggle()
                     if (state.lan.running) lanActions.onToggle()
+                    if (state.mta.running) mtaActions.onToggle()
                     if (backStack.size > 1) backStack.removeLastOrNull() else activity?.finish()
                 },
                 transition = NavTransitions.MiuixDefault,
@@ -272,6 +275,7 @@ fun TieTieApp(
                         imageFaxActions = imageFaxActions,
                         qrActions = qrActions,
                         lanActions = lanActions,
+                        mtaActions = mtaActions,
                         menuAnchor = menuAnchor,
                         onToggleSettingsMenu = { showSettingsMenu = !showSettingsMenu },
                     )
@@ -483,7 +487,7 @@ fun TieTieApp(
     }
 }
 
-private enum class TransferMode { NFC, AUDIO, IMAGE, QR, LAN }
+private enum class TransferMode { NFC, AUDIO, IMAGE, QR, LAN, MTA }
 
 private val NfcNavIcon: ImageVector by lazy {
     ImageVector.Builder(
@@ -530,6 +534,7 @@ private fun TieTieMainScreen(
     imageFaxActions: ImageFaxActions,
     qrActions: QrActions,
     lanActions: LanActions,
+    mtaActions: LanActions,
     menuAnchor: GlassPopupAnchor,
     onToggleSettingsMenu: () -> Unit,
 ) {
@@ -546,6 +551,8 @@ private fun TieTieMainScreen(
     val qrReceiveListState = rememberLazyListState()
     val lanSendListState = rememberLazyListState()
     val lanReceiveListState = rememberLazyListState()
+    val mtaSendListState = rememberLazyListState()
+    val mtaReceiveListState = rememberLazyListState()
     val nfcPagerState = rememberPagerState(
         initialPage = if (state.outboxMode == OutboxMode.FILE) 1 else 0,
         pageCount = { 2 },
@@ -566,6 +573,10 @@ private fun TieTieMainScreen(
         initialPage = if (state.lan.role == LanRole.RECEIVE) 1 else 0,
         pageCount = { 2 },
     )
+    val mtaPagerState = rememberPagerState(
+        initialPage = if (state.mta.role == LanRole.RECEIVE) 1 else 0,
+        pageCount = { 2 },
+    )
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val haptic = LocalHapticFeedback.current
@@ -582,6 +593,7 @@ private fun TieTieMainScreen(
     val imageFax = state.imageFax
     val qr = state.qr
     val lan = state.lan
+    val mta = state.mta
     val canSendQr = when (state.outboxMode) {
         OutboxMode.TEXT -> outboxBytes > 0
         OutboxMode.FILE -> state.outgoingFile != null && !state.outgoingFile.completed
@@ -590,12 +602,14 @@ private fun TieTieMainScreen(
         OutboxMode.TEXT -> outboxBytes > 0
         OutboxMode.FILE -> state.outgoingFile != null && !state.outgoingFile.completed
     }
+    val canSendMta = canSendLan
     val activePager = when (transferMode) {
         TransferMode.NFC -> nfcPagerState
         TransferMode.AUDIO -> audioPagerState
         TransferMode.IMAGE -> imagePagerState
         TransferMode.QR -> qrPagerState
         TransferMode.LAN -> lanPagerState
+        TransferMode.MTA -> mtaPagerState
     }
     val canScrollBackward by remember(
         transferMode,
@@ -604,6 +618,7 @@ private fun TieTieMainScreen(
         imagePagerState,
         qrPagerState,
         lanPagerState,
+        mtaPagerState,
         textListState,
         fileListState,
         audioSendListState,
@@ -614,6 +629,8 @@ private fun TieTieMainScreen(
         qrReceiveListState,
         lanSendListState,
         lanReceiveListState,
+        mtaSendListState,
+        mtaReceiveListState,
         scrollBehavior,
     ) {
         derivedStateOf {
@@ -626,8 +643,10 @@ private fun TieTieMainScreen(
                 transferMode == TransferMode.IMAGE -> imageReceiveListState
                 transferMode == TransferMode.QR && qrPagerState.currentPage == 0 -> qrSendListState
                 transferMode == TransferMode.QR -> qrReceiveListState
-                lanPagerState.currentPage == 0 -> lanSendListState
-                else -> lanReceiveListState
+                transferMode == TransferMode.LAN && lanPagerState.currentPage == 0 -> lanSendListState
+                transferMode == TransferMode.LAN -> lanReceiveListState
+                mtaPagerState.currentPage == 0 -> mtaSendListState
+                else -> mtaReceiveListState
             }
             active.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f
         }
@@ -668,19 +687,33 @@ private fun TieTieMainScreen(
             if (page == 1) focusManager.clearFocus()
         }
     }
+    LaunchedEffect(mtaPagerState) {
+        snapshotFlow { mtaPagerState.settledPage }.collect { page ->
+            val role = if (page == 1) LanRole.RECEIVE else LanRole.SEND
+            if (role != state.mta.role) mtaActions.onRoleChange(role)
+            if (page == 1) focusManager.clearFocus()
+        }
+    }
     // 局域网发现与服务只在局域网页处于前台时运行，离开页面即停止。
     val lanTabActive = transferMode == TransferMode.LAN
     DisposableEffect(lanTabActive) {
         lanActions.onTabActive(lanTabActive)
         onDispose { lanActions.onTabActive(false) }
     }
+    // 互传联盟同样只在互传页处于前台时扫描/广播。
+    val mtaTabActive = transferMode == TransferMode.MTA
+    DisposableEffect(mtaTabActive) {
+        mtaActions.onTabActive(mtaTabActive)
+        onDispose { mtaActions.onTabActive(false) }
+    }
 
-    // 音频 / 图片 / 二维码 / 局域网模式下按返回键先回到 NFC 模式，而不是直接退出。
+    // 音频 / 图片 / 二维码 / 局域网 / 互传模式下按返回键先回到 NFC 模式，而不是直接退出。
     BackHandler(enabled = transferMode != TransferMode.NFC) {
         if (audio.running) onAudioToggle()
         if (imageFax.running) imageFaxActions.onToggle()
         if (qr.running) qrActions.onToggle()
         if (lan.running) lanActions.onToggle()
+        if (mta.running) mtaActions.onToggle()
         focusManager.clearFocus()
         onTransferModeChange(TransferMode.NFC)
     }
@@ -698,9 +731,10 @@ private fun TieTieMainScreen(
                     TransferMode.IMAGE -> "图片传真"
                     TransferMode.QR -> "二维码"
                     TransferMode.LAN -> "局域网"
+                    TransferMode.MTA -> "互传联盟"
                 },
                 isContentScrolled = canScrollBackward,
-                expandable = transferMode == TransferMode.NFC,
+                expandable = true,
                 progressiveBlur = true,
                 backdrop = contentBackdrop,
                 scrollBehavior = scrollBehavior,
@@ -730,7 +764,7 @@ private fun TieTieMainScreen(
                 bottomContent = {
                     val tabs = when (transferMode) {
                         TransferMode.NFC -> listOf("文字", "文件")
-                        TransferMode.AUDIO, TransferMode.IMAGE, TransferMode.QR, TransferMode.LAN -> listOf("发送", "接收")
+                        TransferMode.AUDIO, TransferMode.IMAGE, TransferMode.QR, TransferMode.LAN, TransferMode.MTA -> listOf("发送", "接收")
                     }
                     val onSelectTab: (Int) -> Unit = { index ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -765,6 +799,12 @@ private fun TieTieMainScreen(
                                 if (index == 1) focusManager.clearFocus()
                                 scope.launch { lanPagerState.animateScrollToPage(index) }
                                 lanActions.onRoleChange(if (index == 1) LanRole.RECEIVE else LanRole.SEND)
+                            }
+
+                            TransferMode.MTA -> if (!mta.running) {
+                                if (index == 1) focusManager.clearFocus()
+                                scope.launch { mtaPagerState.animateScrollToPage(index) }
+                                mtaActions.onRoleChange(if (index == 1) LanRole.RECEIVE else LanRole.SEND)
                             }
                         }
                     }
@@ -847,6 +887,16 @@ private fun TieTieMainScreen(
                         backdrop = contentBackdrop,
                         onToggle = lanActions.onToggle,
                     )
+
+                    TransferMode.MTA -> LanActionBar(
+                        role = mta.role,
+                        running = mta.running,
+                        enabled = mta.running || mta.role == LanRole.RECEIVE ||
+                            (canSendMta && mta.selectedId != null),
+                        style = glassStyle,
+                        backdrop = contentBackdrop,
+                        onToggle = mtaActions.onToggle,
+                    )
                 }
                 TransferModeBar(
                     mode = transferMode,
@@ -858,6 +908,7 @@ private fun TieTieMainScreen(
                             if (imageFax.running && target != TransferMode.IMAGE) imageFaxActions.onToggle()
                             if (qr.running && target != TransferMode.QR) qrActions.onToggle()
                             if (lan.running && target != TransferMode.LAN) lanActions.onToggle()
+                            if (mta.running && target != TransferMode.MTA) mtaActions.onToggle()
                             focusManager.clearFocus()
                             onTransferModeChange(target)
                         }
@@ -1057,6 +1108,45 @@ private fun TieTieMainScreen(
                         )
                     }
                 }
+
+                TransferMode.MTA -> HorizontalPager(
+                    state = mtaPagerState,
+                    userScrollEnabled = !mta.running,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    if (page == 0) {
+                        LanSendPage(
+                            state = state,
+                            listState = mtaSendListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            outboxBytes = outboxBytes,
+                            backdrop = contentBackdrop,
+                            glassStyle = glassStyle,
+                            actions = mtaActions,
+                            onOutboxTextChange = onOutboxTextChange,
+                            onModeSelected = onModeSelected,
+                            onPickFile = onPickFile,
+                            onClearOutgoingFile = onClearOutgoingFile,
+                            onRestartOutgoingFile = onRestartOutgoingFile,
+                            lanState = mta,
+                            labels = MtaPageLabels,
+                        )
+                    } else {
+                        LanReceivePage(
+                            state = state,
+                            listState = mtaReceiveListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            onShowClearDialog = { showClearDialog = true },
+                            onOpenFile = onOpenFile,
+                            onShareFile = onShareFile,
+                            onCopyText = onCopyText,
+                            lanState = mta,
+                            labels = MtaPageLabels,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1078,6 +1168,7 @@ private fun TransferModeBar(
         TransferMode.IMAGE -> 2
         TransferMode.QR -> 3
         TransferMode.LAN -> 4
+        TransferMode.MTA -> 5
     }
     val onSelectIndex: (Int) -> Unit = { index ->
         val target = when (index) {
@@ -1085,6 +1176,7 @@ private fun TransferModeBar(
             2 -> TransferMode.IMAGE
             3 -> TransferMode.QR
             4 -> TransferMode.LAN
+            5 -> TransferMode.MTA
             else -> TransferMode.NFC
         }
         if (target != mode) {
@@ -1119,6 +1211,11 @@ private fun TransferModeBar(
                     icon = MiuixIcons.Symbol.Wlan.toImageVector(),
                     label = "局域网",
                     contentDescription = "局域网传输",
+                ),
+                GlassNavigationItem(
+                    icon = MiuixIcons.Symbol.Share.toImageVector(),
+                    label = "互传",
+                    contentDescription = "互传联盟",
                 ),
             ),
             selectedIndex = selected,
@@ -1160,6 +1257,12 @@ private fun TransferModeBar(
                 onClick = { onSelectIndex(4) },
                 icon = MiuixIcons.Symbol.Wlan.toImageVector(),
                 label = "局域网",
+            )
+            NavigationBarItem(
+                selected = selected == 5,
+                onClick = { onSelectIndex(5) },
+                icon = MiuixIcons.Symbol.Share.toImageVector(),
+                label = "互传",
             )
         }
     }

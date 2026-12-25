@@ -38,6 +38,7 @@ import androidx.core.content.FileProvider
 import io.github.youzixstar.tietie.audio.AudioTransferManager
 import io.github.youzixstar.tietie.imagefax.ImageFaxManager
 import io.github.youzixstar.tietie.lansend.LanTransferManager
+import io.github.youzixstar.tietie.mutualshare.MtaTransferManager
 import io.github.youzixstar.tietie.ui.ImageFaxActions
 import io.github.youzixstar.tietie.ui.LanActions
 import io.github.youzixstar.tietie.ui.QrActions
@@ -152,6 +153,77 @@ class MainActivity : ComponentActivity() {
     private lateinit var lanManager: LanTransferManager
     private lateinit var lanActions: LanActions
 
+    private lateinit var mtaManager: MtaTransferManager
+    private lateinit var mtaActions: LanActions
+    private var pendingMtaStart = false
+
+    private val mtaPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+            val allGranted = grants.isNotEmpty() && grants.values.all { it }
+            if (allGranted) {
+                Logs.i(TAG, "MTA permissions granted")
+                mtaManager.permissionGranted()
+                if (pendingMtaStart) {
+                    pendingMtaStart = false
+                    mtaManager.toggle()
+                }
+            } else {
+                pendingMtaStart = false
+                Logs.i(TAG, "MTA permissions denied: $grants")
+                mtaManager.permissionDenied()
+            }
+        }
+
+    private fun requiredMtaPermissions(): Array<String> {
+        val list = ArrayList<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            list += Manifest.permission.BLUETOOTH_SCAN
+            list += Manifest.permission.BLUETOOTH_CONNECT
+            list += Manifest.permission.BLUETOOTH_ADVERTISE
+            list += Manifest.permission.NEARBY_WIFI_DEVICES
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            list += Manifest.permission.BLUETOOTH_SCAN
+            list += Manifest.permission.BLUETOOTH_CONNECT
+            list += Manifest.permission.BLUETOOTH_ADVERTISE
+            list += Manifest.permission.ACCESS_FINE_LOCATION
+        } else {
+            list += Manifest.permission.ACCESS_FINE_LOCATION
+        }
+        if (Build.VERSION.SDK_INT >= 37) {
+            list += Manifest.permission.ACCESS_LOCAL_NETWORK
+        }
+        return list.toTypedArray()
+    }
+
+    private fun hasMtaPermissions(): Boolean = requiredMtaPermissions().all { permission ->
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun onMtaTabActive(active: Boolean) {
+        mtaManager.setTabActive(active)
+        if (active && !hasMtaPermissions()) {
+            Logs.i(TAG, "requesting MTA permissions on tab open")
+            mtaPermissionLauncher.launch(requiredMtaPermissions())
+        }
+    }
+
+    private fun onMtaToggle() {
+        val mta = uiState.mta
+        if (mta.running) {
+            Logs.i(TAG, "user action: stop mta role=${mta.role}")
+            mtaManager.toggle()
+            return
+        }
+        if (hasMtaPermissions()) {
+            Logs.i(TAG, "user action: start mta role=${mta.role}")
+            mtaManager.toggle()
+        } else {
+            pendingMtaStart = true
+            Logs.i(TAG, "requesting MTA permissions for toggle role=${mta.role}")
+            mtaPermissionLauncher.launch(requiredMtaPermissions())
+        }
+    }
+
     // Android 17 起局域网发现与连接需要运行时「本地网络」权限，旧系统隐式授予。
     private val localNetworkPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -202,13 +274,13 @@ class MainActivity : ComponentActivity() {
         audioManager = AudioTransferManager(this, store) { audioState ->
             postUi {
                 uiState = uiState.copy(audio = audioState)
-                keepScreenOn(audioState.running || uiState.imageFax.running || uiState.qr.running || uiState.lan.running || readerActive)
+                keepScreenOn(audioState.running || uiState.imageFax.running || uiState.qr.running || uiState.lan.running || uiState.mta.running || readerActive)
             }
         }
         imageFaxManager = ImageFaxManager(this) { faxState ->
             postUi {
                 uiState = uiState.copy(imageFax = faxState)
-                keepScreenOn(faxState.running || uiState.audio.running || uiState.qr.running || uiState.lan.running || readerActive)
+                keepScreenOn(faxState.running || uiState.audio.running || uiState.qr.running || uiState.lan.running || uiState.mta.running || readerActive)
             }
         }
         imageFaxActions = ImageFaxActions(
@@ -223,7 +295,7 @@ class MainActivity : ComponentActivity() {
         qrManager = QrTransferManager(this, store) { qrState ->
             postUi {
                 uiState = uiState.copy(qr = qrState)
-                keepScreenOn(qrState.running || uiState.audio.running || uiState.imageFax.running || uiState.lan.running || readerActive)
+                keepScreenOn(qrState.running || uiState.audio.running || uiState.imageFax.running || uiState.lan.running || uiState.mta.running || readerActive)
             }
         }
         qrActions = QrActions(
@@ -241,7 +313,7 @@ class MainActivity : ComponentActivity() {
         lanManager = LanTransferManager(this, store) { lanState ->
             postUi {
                 uiState = uiState.copy(lan = lanState)
-                keepScreenOn(lanState.running || uiState.audio.running || uiState.imageFax.running || uiState.qr.running || readerActive)
+                keepScreenOn(lanState.running || uiState.audio.running || uiState.imageFax.running || uiState.qr.running || uiState.mta.running || readerActive)
             }
         }
         lanActions = LanActions(
@@ -252,6 +324,24 @@ class MainActivity : ComponentActivity() {
             onTabActive = { active -> lanManager.setTabActive(active) },
             onPinSubmit = { pin -> lanManager.submitPin(pin) },
             onPinDismiss = { lanManager.dismissPin() },
+        )
+        mtaManager = MtaTransferManager(this, store) { mtaState ->
+            postUi {
+                uiState = uiState.copy(mta = mtaState)
+                keepScreenOn(
+                    mtaState.running || uiState.audio.running || uiState.imageFax.running ||
+                        uiState.qr.running || uiState.lan.running || readerActive,
+                )
+            }
+        }
+        mtaActions = LanActions(
+            onRoleChange = { role -> mtaManager.setRole(role) },
+            onToggle = { onMtaToggle() },
+            onSelectDevice = { id -> mtaManager.selectDevice(id) },
+            onRefresh = { mtaManager.refresh() },
+            onTabActive = { active -> onMtaTabActive(active) },
+            onPinSubmit = { },
+            onPinDismiss = { },
         )
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         initialOutboxText = store.getOutbox()
@@ -322,6 +412,7 @@ class MainActivity : ComponentActivity() {
                 imageFaxActions = imageFaxActions,
                 qrActions = qrActions,
                 lanActions = lanActions,
+                mtaActions = mtaActions,
             )
             }
         }
@@ -351,6 +442,7 @@ class MainActivity : ComponentActivity() {
             refreshIdleStatus()
         }
         lanManager.onResume()
+        mtaManager.onResume()
         updateRuntime()
     }
 
@@ -365,6 +457,7 @@ class MainActivity : ComponentActivity() {
         imageFaxManager.stop()
         qrManager.stop()
         lanManager.onPause()
+        mtaManager.onPause()
         keepScreenOn(false)
         updateRuntime()
     }
@@ -375,6 +468,7 @@ class MainActivity : ComponentActivity() {
         imageFaxManager.stop()
         qrManager.stop()
         lanManager.stop()
+        mtaManager.stop()
         store.setTransferListener(null)
         disableReaderMode()
         super.onDestroy()
