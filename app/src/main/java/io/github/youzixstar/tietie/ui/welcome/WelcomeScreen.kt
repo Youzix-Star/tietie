@@ -53,10 +53,16 @@ import kotlin.math.PI
 private val WelcomeMarkSize = 120.dp
 private val WelcomeButtonSize = 70.dp
 
+/** Background colour of the round continue button, shared with its nav expansion source. */
+internal fun welcomeDiscColor(dark: Boolean): Color =
+    if (dark) Color(0xFF494167) else Color(0xFF9B86EA)
+
 @Composable
 fun WelcomeScreen(
     dark: Boolean,
     modifier: Modifier = Modifier,
+    /** Applied to the round continue button (after padding/size, before clip) for nav expansion. */
+    actionTransitionSource: Modifier = Modifier,
     onEnter: () -> Unit,
 ) {
     val leaving = false
@@ -172,12 +178,13 @@ fun WelcomeScreen(
                         ),
                     color = scheme.onBackground,
                 )
-                val disc = if (dark) Color(0xFF494167) else Color(0xFF9B86EA)
+                val disc = welcomeDiscColor(dark)
                 Card(
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .welcomeEntrance({ action.value }, 18.dp, 4.dp)
                         .padding(4.5.dp)
                         .size(WelcomeButtonSize)
+                        .then(actionTransitionSource)
                         .clip(CircleShape)
                         .semantics {
                             contentDescription = continueLabel

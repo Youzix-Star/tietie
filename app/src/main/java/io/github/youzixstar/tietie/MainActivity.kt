@@ -29,10 +29,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.github.youzixstar.tietie.audio.AudioTransferManager
@@ -51,9 +57,29 @@ import io.github.youzixstar.tietie.protocol.ProtocolException
 import io.github.youzixstar.tietie.ui.TieTieApp
 import io.github.youzixstar.tietie.ui.TieTieTheme
 import io.github.youzixstar.tietie.ui.welcome.WelcomeScreen
+import io.github.youzixstar.tietie.ui.welcome.welcomeDiscColor
 import java.io.File
 import java.io.IOException
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.serialization.Serializable
+import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
+import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
+import top.yukonga.miuix.kmp.nav.core.NavKey
+import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
+import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
+import top.yukonga.miuix.kmp.nav.transition.NavTransitions
+import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
+
+@Serializable
+private sealed interface RootRoute : NavKey {
+    @Serializable
+    data object Welcome : RootRoute
+
+    @Serializable
+    data object Home : RootRoute
+}
 
 /**
  * TieTie's single screen: a Miuix OS4 glass interface plus the NFC reader flow.
@@ -265,21 +291,67 @@ class MainActivity : ComponentActivity() {
 
         val welcomePrefs = getSharedPreferences("tietie_welcome", Context.MODE_PRIVATE)
         setContent {
-            var welcomeDone by remember { mutableStateOf(welcomePrefs.getBoolean("seen", false)) }
-            if (!welcomeDone) {
-                TieTieTheme(monet = uiState.monet) {
-                    WelcomeScreen(
-                        dark = isSystemInDarkTheme(),
-                        onEnter = {
-                            Logs.i(TAG, "welcome screen entered")
-                            welcomePrefs.edit().putBoolean("seen", true).apply()
-                            welcomeDone = true
-                        },
-                    )
+            val dark = isSystemInDarkTheme()
+            val homeBackground = if (dark) Color(0xFF0D0D0F) else Color.White
+            val welcomeSeen = remember { welcomePrefs.getBoolean("seen", false) }
+            val rootStack = rememberNavBackStack<RootRoute>(
+                if (welcomeSeen) RootRoute.Home else RootRoute.Welcome,
+            )
+            val expansion = remember(homeBackground) {
+                NavTransitions.expansion(containerColor = homeBackground, cornerRadius = 35.dp)
+            }
+            val systemCornerRadius = rememberNavSystemCornerRadius()
+            val navEffects = remember(homeBackground, systemCornerRadius) {
+                NavDisplayEffects(
+                    enableCornerClip = true,
+                    cornerClipRadius = systemCornerRadius,
+                    cornerClipMode = NavCornerClipMode.Leading,
+                    dimAmount = 0.5f,
+                    backdropColor = homeBackground,
+                    blockInputDuringTransition = false,
+                )
+            }
+            NavDisplay(
+                backStack = rootStack,
+                modifier = Modifier.fillMaxSize(),
+                onBack = {
+                    if (rootStack.size > 1) rootStack.removeLastOrNull() else finish()
+                },
+                transition = expansion,
+                effects = navEffects,
+            ) {
+                entry<RootRoute.Welcome> {
+                    TieTieTheme(monet = uiState.monet) {
+                        WelcomeScreen(
+                            dark = dark,
+                            actionTransitionSource = Modifier.navTransitionSource(
+                                route = RootRoute.Home,
+                                cornerRadius = 35.dp,
+                                containerColor = welcomeDiscColor(dark),
+                                shape = CircleShape,
+                                sourceKey = "welcome-enter",
+                            ),
+                            onEnter = {
+                                Logs.i(TAG, "welcome screen entered")
+                                welcomePrefs.edit().putBoolean("seen", true).apply()
+                                rootStack.add(RootRoute.Home)
+                            },
+                        )
+                    }
                 }
-            } else {
-                TieTieApp(
-                state = uiState,
+                entry<RootRoute.Home> {
+                    // The expansion needs the welcome page as its source; drop it once the
+                    // transition has settled so system back exits instead of replaying intro.
+                    LaunchedEffect(Unit) {
+                        if (rootStack.size > 1) {
+                            delay(650)
+                            if (rootStack.size > 1 && rootStack.first() == RootRoute.Welcome) {
+                                rootStack.removeAt(0)
+                            }
+                        }
+                    }
+                    TieTieApp(
+                    state = uiState,
                 onOutboxTextChange = { text ->
                     store.setOutbox(text)
                     uiState = uiState.copy(outboxText = text)
@@ -323,6 +395,7 @@ class MainActivity : ComponentActivity() {
                 qrActions = qrActions,
                 lanActions = lanActions,
             )
+                }
             }
         }
     }
