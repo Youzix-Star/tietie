@@ -1,7 +1,5 @@
 package io.github.youzixstar.tietie.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,15 +7,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
@@ -96,6 +89,7 @@ internal fun MorePage(
                         title = item.title,
                         summary = item.summary,
                         icon = item.icon,
+                        iconTint = colors.onSurface,
                         sourceModifier = Modifier
                             .fillMaxWidth()
                             .navTransitionSource(
@@ -118,6 +112,7 @@ private fun ModeEntry(
     title: String,
     summary: String,
     icon: ImageVector,
+    iconTint: androidx.compose.ui.graphics.Color,
     sourceModifier: Modifier,
     onClick: () -> Unit,
 ) {
@@ -125,34 +120,14 @@ private fun ModeEntry(
         modifier = sourceModifier,
         title = title,
         summary = summary,
-        startAction = { MiuixIconBadge(icon = icon) },
+        startAction = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+                tint = iconTint,
+            )
+        },
         onClick = onClick,
     )
-}
-
-/**
- * Miuix 风格图标徽章：用主题浅色圆形底托住 Miuix 图标，供更多页与关于页列表使用。
- */
-@Composable
-internal fun MiuixIconBadge(
-    icon: ImageVector,
-    modifier: Modifier = Modifier,
-    size: Dp = 38.dp,
-    containerColor: Color = MiuixTheme.colorScheme.primaryContainer,
-    contentColor: Color = MiuixTheme.colorScheme.onPrimaryContainer,
-) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(containerColor),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(size * 0.55f),
-            tint = contentColor,
-        )
-    }
 }

@@ -64,6 +64,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 @Composable
 internal fun LicenseScreen(
     isDark: Boolean,
+    pageBackground: Color,
     glassStyle: GlassStyle,
     pageBackdrop: Backdrop?,
     onClose: () -> Unit,
@@ -96,7 +97,7 @@ internal fun LicenseScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (isDark) Color(0xFF0D0D0F) else Color.White),
+                    .background(pageBackground),
             )
             LazyColumn(
                 state = listState,

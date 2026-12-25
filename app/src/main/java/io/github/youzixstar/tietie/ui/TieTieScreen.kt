@@ -227,7 +227,7 @@ fun TieTieApp(
         val menuAnchor = rememberGlassPopupAnchor()
         var showSettingsMenu by remember { mutableStateOf(false) }
         var showCustomChunkDialog by remember { mutableStateOf(false) }
-        val pageBackground = if (isDark) Color(0xFF0D0D0F) else Color.White
+        val pageBackground = tieTiePageBackground(isDark = isDark, monet = state.monet)
         val modeExpansion = remember(pageBackground) {
             NavTransitions.expansion(containerColor = pageBackground)
         }
@@ -247,6 +247,7 @@ fun TieTieApp(
             TieTieMainScreen(
                 state = state,
                 isDark = isDark,
+                pageBackground = pageBackground,
                 glassStyle = glassStyle,
                 pageBackdrop = pageBackdrop,
                 transferMode = mode,
@@ -321,6 +322,7 @@ fun TieTieApp(
                 entry<TieTieRoute.About> {
                     AboutScreen(
                         isDark = isDark,
+                        pageBackground = pageBackground,
                         glassStyle = glassStyle,
                         pageBackdrop = pageBackdrop,
                         onClose = { backStack.removeLastOrNull() },
@@ -331,6 +333,7 @@ fun TieTieApp(
                 entry<TieTieRoute.Licenses> {
                     LicenseScreen(
                         isDark = isDark,
+                        pageBackground = pageBackground,
                         glassStyle = glassStyle,
                         pageBackdrop = pageBackdrop,
                         onClose = { backStack.removeLastOrNull() },
@@ -339,6 +342,7 @@ fun TieTieApp(
                 entry<TieTieRoute.Logs> {
                     LogScreen(
                         isDark = isDark,
+                        pageBackground = pageBackground,
                         glassStyle = glassStyle,
                         pageBackdrop = pageBackdrop,
                         onClose = { backStack.removeLastOrNull() },
@@ -527,6 +531,7 @@ private val NfcNavIcon: ImageVector by lazy {
 private fun TieTieMainScreen(
     state: TieTieUiState,
     isDark: Boolean,
+    pageBackground: Color,
     glassStyle: GlassStyle,
     pageBackdrop: Backdrop?,
     transferMode: TransferMode,
@@ -989,7 +994,7 @@ private fun TieTieMainScreen(
                 .fillMaxSize()
                 .layerBackdropIfAvailable(contentBackdrop),
         ) {
-            TieTieBackground(isDark = isDark)
+            TieTieBackground(background = pageBackground)
             when (transferMode) {
                 TransferMode.NFC -> HorizontalPager(
                     state = nfcPagerState,
@@ -1465,11 +1470,11 @@ private fun TiePage(
 }
 
 @Composable
-internal fun TieTieBackground(isDark: Boolean) {
+internal fun TieTieBackground(background: Color) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (isDark) Color(0xFF0D0D0F) else Color.White),
+            .background(background),
     )
 }
 
