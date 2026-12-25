@@ -90,17 +90,17 @@ class LanActions(
 internal data class LanPageLabels(
     val statusTitle: String = "局域网",
     val emptySearching: String = "正在搜索附近设备…",
-    val emptyHint: String = "没有发现设备，确认对方已打开 LocalSend 或 NekoShare 的局域网",
+    val emptyHint: String = "未发现设备，请确认对方已开启局域网传输",
     val localTitle: String = "本机设备名",
-    val localHint: String = "对方打开 LocalSend 或 NekoShare 的「局域网 · 发送」，选择这台设备即可发过来。",
+    val localHint: String = "对方在「局域网 · 发送」中选择本机即可发送",
 )
 
 internal val MtaPageLabels = LanPageLabels(
     statusTitle = "互传联盟",
-    emptySearching = "正在搜索附近开启互传的设备…",
-    emptyHint = "没有发现设备，确认对方已打开系统「互传」并允许被附近设备发现",
-    localTitle = "本机设备名（互传）",
-    localHint = "对方在系统「互传」里选择这台设备，或从发送页选择附近设备即可传输。首次连接可能需要对方确认热点。",
+    emptySearching = "正在搜索附近设备…",
+    emptyHint = "未发现设备，请确认对方已开启系统「互传」",
+    localTitle = "本机设备名",
+    localHint = "对方在系统「互传」中选择本机即可发送；首次连接可能需确认热点",
 )
 
 @Composable
@@ -576,6 +576,7 @@ private fun lanFormatElapsed(ms: Long): String {
 }
 
 @Composable
+@Suppress("DEPRECATION") // TODO: Miuix 后续迁移 TextFieldState 重载
 internal fun LanPinDialog(
     lan: LanUiState,
     backdrop: Backdrop?,
@@ -589,7 +590,7 @@ internal fun LanPinDialog(
         onDismissRequest = onDismiss,
         backdrop = backdrop,
         title = if (lan.pinError) "PIN 码错误" else "输入 PIN 码",
-        summary = "对方设备要求输入 PIN 码才能接收",
+        summary = "对方设备要求输入 PIN 码",
         onDismissFinished = onDismiss,
     ) {
         MiuixTextField(
@@ -605,7 +606,7 @@ internal fun LanPinDialog(
         if (input.isNotEmpty() && !valid) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "PIN 码为 4–8 位数字",
+                text = "请输入 4–8 位数字",
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.error,
                 modifier = Modifier.padding(start = 4.dp),

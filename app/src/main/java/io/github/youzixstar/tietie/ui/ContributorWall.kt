@@ -44,6 +44,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
+import io.github.youzixstar.tietie.quietly
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.basic.Text
@@ -333,11 +335,11 @@ private fun ContributorDialog(
                 TextButton(
                     text = "打开 GitHub",
                     onClick = {
-                        runCatching {
+                        quietly {
                             context.startActivity(
                                 android.content.Intent(
                                     android.content.Intent.ACTION_VIEW,
-                                    android.net.Uri.parse(contributor.url),
+                                    contributor.url.toUri(),
                                 ),
                             )
                         }

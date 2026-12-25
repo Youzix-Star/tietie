@@ -1,5 +1,6 @@
 package io.github.youzixstar.tietie.lansend
 
+import android.annotation.SuppressLint
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -188,6 +189,8 @@ object LocalSendTls {
 
     fun isCertFingerprint(value: String?): Boolean = value != null && CERT_FINGERPRINT.matches(value)
 
+    // LocalSend 自签证书模型：校验自签签名与有效期，并通过 SHA-256 指纹钉扎对端身份。
+    @SuppressLint("CustomX509TrustManager")
     fun sslSocketFactory(identity: LocalSendIdentity, expectedFingerprint: String?): SSLSocketFactory {
         val keyStore = KeyStore.getInstance("PKCS12")
         keyStore.load(null, null)

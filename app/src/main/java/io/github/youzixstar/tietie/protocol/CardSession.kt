@@ -176,7 +176,8 @@ class CardSession(
             )
             return status(Protocol.SW_BAD_LENGTH)
         }
-        System.arraycopy(command.data, 0, incoming, incomingReceived, length)
+        val target = incoming ?: return status(Protocol.SW_BAD_STATE)
+        System.arraycopy(command.data, 0, target, incomingReceived, length)
         incomingReceived += length
         nextSequence++
         Logs.d(

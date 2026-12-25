@@ -18,11 +18,7 @@ class Initiator(private val transport: Transport) {
     /** Sends one command APDU and returns the response (`data + SW`). */
     fun interface Transport {
         @Throws(IOException::class)
-        fun transceive(commandApdu: ByteArray): ByteArray
-    }
-
-    init {
-        requireNotNull(transport) { "transport is null" }
+        fun transceive(commandApdu: ByteArray): ByteArray?
     }
 
     /**

@@ -2,8 +2,8 @@ package io.github.youzixstar.tietie.qrxfer
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.net.Uri
 import android.os.SystemClock
+import androidx.core.net.toUri
 import io.github.youzixstar.tietie.Logs
 import io.github.youzixstar.tietie.OutboxMode
 import io.github.youzixstar.tietie.QrRole
@@ -368,7 +368,7 @@ class QrTransferManager(
             }
             val bytes = readUriBytes(file.uri, file.totalSize.toInt())
                 ?: throw QrPrepareException("无法读取文件")
-            val type = runCatching { context.contentResolver.getType(Uri.parse(file.uri)) }.getOrNull()
+            val type = runCatching { context.contentResolver.getType(file.uri.toUri()) }.getOrNull()
                 ?: "application/octet-stream"
             val packed = try {
                 OpticalProtocol.packFile(file.name, type, bytes)
@@ -395,7 +395,7 @@ class QrTransferManager(
 
     private fun readUriBytes(uriString: String, expected: Int): ByteArray? {
         return try {
-            val input = context.contentResolver.openInputStream(Uri.parse(uriString)) ?: return null
+            val input = context.contentResolver.openInputStream(uriString.toUri()) ?: return null
             input.use { stream ->
                 val out = ByteArrayOutputStream(minOf(expected, 256 * 1024))
                 val buf = ByteArray(64 * 1024)

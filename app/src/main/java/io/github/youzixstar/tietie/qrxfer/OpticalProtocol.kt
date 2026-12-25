@@ -205,7 +205,7 @@ object OpticalProtocol {
         val tryGzip = bytes.size >= 768 && !isPrecompressedType(type)
         val compressed = if (tryGzip) runCatching { gzip(bytes) }.getOrNull() else null
         val useGzip = compressed != null && compressed.size + 64 < bytes.size
-        val transmitted = if (useGzip) compressed!! else bytes
+        val transmitted = if (useGzip) compressed else bytes
 
         val out = ByteArray(FILE_HEADER_LEN + nameBytes.size + typeBytes.size + transmitted.size)
         System.arraycopy(FILE_MAGIC, 0, out, 0, FILE_MAGIC.size)

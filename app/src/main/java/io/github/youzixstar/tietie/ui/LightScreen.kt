@@ -57,6 +57,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 @Composable
+@Suppress("DEPRECATION") // TODO: Miuix 后续迁移 TextFieldState 重载
 internal fun LightSendPage(
     state: TieTieUiState,
     listState: LazyListState,
@@ -89,7 +90,7 @@ internal fun LightSendPage(
                 insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Text(
-                    text = "实验性功能：部分手机的光敏传感器采样间隔较大，可能无法稳定接收。光通信很慢，用闪光灯一闪一闪发送，只适合传短文字；把发送端手电筒对准接收端的光敏传感器，并尽量遮住环境光。",
+                    text = "实验性功能，仅支持短文字。手电筒对准对方顶部光敏传感器并避开杂光；部分机型可能无法接收。",
                     style = MiuixTheme.textStyles.body2,
                     color = colors.onSurfaceSecondary,
                 )
@@ -122,7 +123,7 @@ internal fun LightSendPage(
                             onOutboxTextChange(Utf8.truncate(raw, LightProtocol.MAX_TEXT_BYTES))
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        label = "输入要发送的文字",
+                        label = "输入短文字",
                         useLabelAsPlaceholder = true,
                         enabled = !light.running,
                         textStyle = MiuixTheme.textStyles.body1,

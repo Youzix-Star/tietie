@@ -1,5 +1,6 @@
 package io.github.youzixstar.tietie.lansend
 
+import io.github.youzixstar.tietie.quietly
 import kotlinx.serialization.encodeToString
 import java.net.DatagramPacket
 import java.net.Inet4Address
@@ -67,7 +68,7 @@ class LocalSendDiscovery(
                 }
             }
             if (joined.isEmpty()) {
-                runCatching { mcast.close() }
+                quietly { mcast.close() }
                 running.set(false)
                 return false
             }
@@ -80,7 +81,7 @@ class LocalSendDiscovery(
             thread.start()
             return true
         } catch (_: Exception) {
-            runCatching { mcast.close() }
+            quietly { mcast.close() }
             running.set(false)
             return false
         }
@@ -88,7 +89,7 @@ class LocalSendDiscovery(
 
     fun stop() {
         if (!running.getAndSet(false)) return
-        runCatching { socket?.close() }
+        quietly { socket?.close() }
         socket = null
         interfaces = emptyList()
         receiveThread?.interrupt()

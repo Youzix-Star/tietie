@@ -1,6 +1,7 @@
 package io.github.youzixstar.tietie
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -35,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.edit
 import io.github.youzixstar.tietie.audio.AudioTransferManager
 import io.github.youzixstar.tietie.light.LightTransferManager
 import io.github.youzixstar.tietie.lansend.LanTransferManager
@@ -171,8 +173,10 @@ class MainActivity : ComponentActivity() {
             list += Manifest.permission.BLUETOOTH_CONNECT
             list += Manifest.permission.BLUETOOTH_ADVERTISE
             list += Manifest.permission.ACCESS_FINE_LOCATION
+            list += Manifest.permission.ACCESS_COARSE_LOCATION
         } else {
             list += Manifest.permission.ACCESS_FINE_LOCATION
+            list += Manifest.permission.ACCESS_COARSE_LOCATION
         }
         if (Build.VERSION.SDK_INT >= 37) {
             list += Manifest.permission.ACCESS_LOCAL_NETWORK
@@ -240,6 +244,7 @@ class MainActivity : ComponentActivity() {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    @SuppressLint("InlinedApi")
     private fun onWebToggle() {
         val web = uiState.web
         if (web.running) {
@@ -256,6 +261,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @SuppressLint("InlinedApi")
     private fun onLanToggle() {
         val lan = uiState.lan
         if (lan.running) {
@@ -379,7 +385,7 @@ class MainActivity : ComponentActivity() {
                         dark = isSystemInDarkTheme(),
                         onEnter = {
                             Logs.i(TAG, "welcome screen entered")
-                            welcomePrefs.edit().putBoolean("seen", true).apply()
+                            welcomePrefs.edit { putBoolean("seen", true) }
                             welcomeDone = true
                         },
                     )
@@ -589,7 +595,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     private fun logWalletRole() {
         val roleManager = runCatching { getSystemService(RoleManager::class.java) }.getOrNull() ?: return
         val walletAvailable = runCatching {
@@ -644,10 +650,10 @@ class MainActivity : ComponentActivity() {
             onFailure = { "unreadable(${it.javaClass.simpleName})" },
         )
         Logs.i(TAG, "NFC default payment component=$defaultPayment")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             logWalletRole()
         } else {
-            Logs.i(TAG, "walletRole: unavailable on API ${Build.VERSION.SDK_INT}")
+            Logs.i(TAG, "walletRole: unavailable on API ${Build.VERSION.SDK_INT} (requires 35+)")
         }
         try {
             val component = ComponentName(this, NfcCardService::class.java)

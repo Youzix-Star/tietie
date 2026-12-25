@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.github.youzixstar.tietie.quietly
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -189,7 +190,7 @@ class EggController {
 
 /** 音符盒图标：点一下按果冻曲线压扁，音乐响起后跟着节拍呼吸。 */
 @Composable
-fun NoteBlockMark(controller: EggController, size: Dp = 88.dp, modifier: Modifier = Modifier) {
+fun NoteBlockMark(controller: EggController, modifier: Modifier = Modifier, size: Dp = 88.dp) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val bitmap = remember { EggImages.load(context, "egg/note_block.png") }
@@ -398,11 +399,11 @@ private class EggMusic(context: Context) {
 
     fun stop() {
         player?.let { p ->
-            runCatching { p.stop() }
-            runCatching { p.release() }
+            quietly { p.stop() }
+            quietly { p.release() }
         }
         player = null
-        descriptor?.let { runCatching { it.close() } }
+        descriptor?.let { quietly { it.close() } }
         descriptor = null
     }
 }

@@ -1,10 +1,10 @@
 package io.github.youzixstar.tietie.lansend
 
 import android.content.Context
-import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.SystemClock
+import androidx.core.net.toUri
 import io.github.youzixstar.tietie.LanDevice
 import io.github.youzixstar.tietie.LanRole
 import io.github.youzixstar.tietie.LanUiState
@@ -15,6 +15,7 @@ import io.github.youzixstar.tietie.SpeedCandleRecorder
 import io.github.youzixstar.tietie.StatusTone
 import io.github.youzixstar.tietie.Store
 import io.github.youzixstar.tietie.formatBytes
+import io.github.youzixstar.tietie.quietly
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
@@ -276,15 +277,15 @@ class LanTransferManager(
                 }
             }
             if (!accepted) {
-                runCatching { discoveryInstance.stop() }
-                runCatching { serverInstance.stop() }
-                runCatching { lockObj?.let { if (it.isHeld) it.release() } }
+                quietly { discoveryInstance.stop() }
+                quietly { serverInstance.stop() }
+                quietly { lockObj?.let { if (it.isHeld) it.release() } }
                 return
             }
             if (discoveryOk) {
                 announceBurst(gen)
                 val future = scheduler.scheduleWithFixedDelay(
-                    { runCatching { announce(gen) } },
+                    { quietly { announce(gen) } },
                     8000L,
                     8000L,
                     TimeUnit.MILLISECONDS,
@@ -302,9 +303,9 @@ class LanTransferManager(
             )
         } catch (e: Exception) {
             Logs.e(TAG, "start runtime failed", e)
-            runCatching { disc?.stop() }
-            runCatching { srv?.stop() }
-            runCatching { lockObj?.let { if (it.isHeld) it.release() } }
+            quietly { disc?.stop() }
+            quietly { srv?.stop() }
+            quietly { lockObj?.let { if (it.isHeld) it.release() } }
             synchronized(lock) {
                 if (gen == runtimeGen && runtimeStarted) {
                     runtimeStarted = false
@@ -369,11 +370,11 @@ class LanTransferManager(
             )
             emit(state)
         }
-        runCatching { conn?.disconnect() }
-        runCatching { disc?.stop() }
-        runCatching { srv?.cancelActiveSession() }
-        runCatching { srv?.stop() }
-        runCatching { lockObj?.let { if (it.isHeld) it.release() } }
+        quietly { conn?.disconnect() }
+        quietly { disc?.stop() }
+        quietly { srv?.cancelActiveSession() }
+        quietly { srv?.stop() }
+        quietly { lockObj?.let { if (it.isHeld) it.release() } }
     }
 
     // ------------------------------------------------------------------ discovery
@@ -392,8 +393,8 @@ class LanTransferManager(
 
     private fun announceBurst(gen: Int) {
         announce(gen)
-        scheduler.schedule({ runCatching { announce(gen) } }, 400L, TimeUnit.MILLISECONDS)
-        scheduler.schedule({ runCatching { announce(gen) } }, 1400L, TimeUnit.MILLISECONDS)
+        scheduler.schedule({ quietly { announce(gen) } }, 400L, TimeUnit.MILLISECONDS)
+        scheduler.schedule({ quietly { announce(gen) } }, 1400L, TimeUnit.MILLISECONDS)
     }
 
     private val discoveryListener = object : LocalSendDiscovery.Listener {
@@ -861,7 +862,7 @@ class LanTransferManager(
             }
             emit(state)
         }
-        runCatching { srv?.cancelActiveSession() }
+        quietly { srv?.cancelActiveSession() }
     }
 
     private fun toggleSend() {
@@ -897,7 +898,7 @@ class LanTransferManager(
             }
         }
         if (cancelling) {
-            runCatching { conn?.disconnect() }
+            quietly { conn?.disconnect() }
             return
         }
         startSendTransfer(null)
@@ -965,7 +966,7 @@ class LanTransferManager(
         if (store.getOutboxMode() == OutboxMode.FILE) {
             val file = store.getOutgoingFile() ?: throw SendPrepException("先选择文件")
             if (file.totalSize <= 0L) throw SendPrepException("文件为空")
-            val mime = runCatching { context.contentResolver.getType(Uri.parse(file.uri)) }
+            val mime = runCatching { context.contentResolver.getType(file.uri.toUri()) }
                 .getOrNull()
                 ?.takeIf { it.isNotBlank() }
                 ?: "application/octet-stream"
@@ -997,7 +998,7 @@ class LanTransferManager(
         return if (payload.isText) {
             ByteArrayInputStream(payload.textBytes ?: ByteArray(0))
         } else {
-            context.contentResolver.openInputStream(Uri.parse(payload.uri))
+            payload.uri?.toUri()?.let { context.contentResolver.openInputStream(it) }
         }
     }
 
@@ -1027,7 +1028,7 @@ class LanTransferManager(
                         state = state.copy(statusText = "等待对方接收…", statusTone = StatusTone.ACCENT)
                         emit(state)
                     } else {
-                        runCatching { connection.disconnect() }
+                        quietly { connection.disconnect() }
                     }
                 }
             }
@@ -1106,7 +1107,7 @@ class LanTransferManager(
 
     /** Tells the peer the session is over so it does not stay blocked (409) for the next send. */
     private fun cancelPeerSession(client: LocalSendClient, target: LocalSendTarget, sessionId: String) {
-        executor.execute { runCatching { client.cancel(target, sessionId) } }
+        executor.execute { quietly { client.cancel(target, sessionId) } }
     }
 
     private fun isSendCancelled(gen: Int): Boolean {

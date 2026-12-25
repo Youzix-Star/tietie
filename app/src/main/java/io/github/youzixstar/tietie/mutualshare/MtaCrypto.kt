@@ -1,5 +1,6 @@
 package io.github.youzixstar.tietie.mutualshare
 
+import android.annotation.SuppressLint
 import java.io.File
 import java.security.KeyFactory
 import java.security.KeyPair
@@ -142,6 +143,8 @@ object MtaTls {
         return context
     }
 
+    // MTA/CatShare 自签证书模型，链路安全由 BLE 阶段交换的 ECDH 密钥保障。
+    @SuppressLint("CustomX509TrustManager")
     fun clientContext(): SSLContext {
         val trustAll = object : X509TrustManager {
             override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit

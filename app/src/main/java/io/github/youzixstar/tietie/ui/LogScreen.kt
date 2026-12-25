@@ -26,7 +26,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,7 +85,7 @@ internal fun LogScreen(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     var lines by remember { mutableStateOf<List<String>>(emptyList()) }
-    var totalBytes by remember { mutableStateOf(0L) }
+    var totalBytes by remember { mutableLongStateOf(0L) }
     var confirmClear by remember { mutableStateOf(false) }
     var followTail by remember { mutableStateOf(true) }
 
@@ -208,7 +210,7 @@ internal fun LogScreen(
                     if (lines.isEmpty()) {
                         item(key = "logEmpty") {
                             Text(
-                                text = "还没有日志。贴一次手机或触发一次传输后，这里会记录完整过程。",
+                                text = "暂无日志，开始传输后会自动记录。",
                                 style = MiuixTheme.textStyles.body2,
                                 color = colors.onSurfaceVariantSummary,
                                 modifier = Modifier.padding(top = 16.dp),
@@ -222,9 +224,10 @@ internal fun LogScreen(
             }
         }
 
+        val isContentScrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
         GlassTopAppBar(
             title = "诊断日志",
-            isContentScrolled = listState.firstVisibleItemIndex > 0,
+            isContentScrolled = isContentScrolled,
             expandable = false,
             progressiveBlur = true,
             backdrop = backdrop,
@@ -248,7 +251,7 @@ internal fun LogScreen(
             onDismissRequest = { confirmClear = false },
             backdrop = pageBackdrop,
             title = "清空日志？",
-            summary = "当前保存的诊断日志会被删除，已复制或分享出去的副本不受影响。",
+            summary = "删除本机日志，已导出的副本不受影响。",
             onDismissFinished = { confirmClear = false },
         ) {
             Spacer(Modifier.height(6.dp))

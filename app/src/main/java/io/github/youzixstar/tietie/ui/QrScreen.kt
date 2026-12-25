@@ -76,6 +76,7 @@ import io.github.youzixstar.tietie.TieTieUiState
 import io.github.youzixstar.tietie.Logs
 import io.github.youzixstar.tietie.protocol.Utf8
 import io.github.youzixstar.tietie.qrxfer.QrSendSession
+import io.github.youzixstar.tietie.quietly
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -573,7 +574,7 @@ private fun QrCameraPreview(
         future.addListener(listener, ContextCompat.getMainExecutor(context))
         onDispose {
             disposed = true
-            runCatching { if (bound) provider?.unbindAll() }
+            quietly { if (bound) provider?.unbindAll() }
             overlayView.clearLock()
             executor?.shutdownNow()
         }
@@ -603,6 +604,9 @@ private class QrOverlayView(context: Context) : View(context) {
         strokeJoin = Paint.Join.ROUND
         strokeWidth = 3f * density
     }
+    private val cornerVx = FloatArray(4)
+    private val cornerVy = FloatArray(4)
+    private val cornerPath = Path()
 
     private var accent = 0xFF3D5AFE.toInt()
 
@@ -656,8 +660,8 @@ private class QrOverlayView(context: Context) : View(context) {
         val scale = maxOf(width.toFloat() / fw, height.toFloat() / fh)
         val offX = (width - fw * scale) / 2f
         val offY = (height - fh * scale) / 2f
-        val vx = FloatArray(4)
-        val vy = FloatArray(4)
+        val vx = cornerVx
+        val vy = cornerVy
         var cx = 0f
         var cy = 0f
         for (i in 0 until 4) {
@@ -673,7 +677,7 @@ private class QrOverlayView(context: Context) : View(context) {
             vx[i] = cx + (vx[i] - cx) * 1.07f
             vy[i] = cy + (vy[i] - cy) * 1.07f
         }
-        val path = Path()
+        val path = cornerPath.apply { rewind() }
         for (i in 0 until 4) {
             val j = (i + 1) % 4
             val k = (i + 3) % 4

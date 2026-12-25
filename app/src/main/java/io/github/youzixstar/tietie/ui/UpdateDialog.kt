@@ -2,7 +2,6 @@ package io.github.youzixstar.tietie.ui
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,8 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import io.github.youzixstar.tietie.BuildConfig
 import io.github.youzixstar.tietie.UpdateInfo
+import io.github.youzixstar.tietie.quietly
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -86,7 +87,7 @@ internal fun UpdateDialog(
 
 private fun openRelease(context: Context, url: String) {
     if (url.isBlank()) return
-    runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    quietly {
+        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
     }
 }

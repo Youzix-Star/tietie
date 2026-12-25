@@ -1,5 +1,6 @@
 package io.github.youzixstar.tietie.mutualshare
 
+import io.github.youzixstar.tietie.quietly
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -146,7 +147,7 @@ class MtaWsConnection(
     fun sendText(text: String) = sendFrame(OPCODE_TEXT, text.toByteArray(Charsets.UTF_8))
 
     fun sendClose() {
-        runCatching { sendFrame(OPCODE_CLOSE, ByteArray(0)) }
+        quietly { sendFrame(OPCODE_CLOSE, ByteArray(0)) }
     }
 
     private fun sendFrame(opcode: Int, payload: ByteArray) {
@@ -192,7 +193,7 @@ class MtaWsConnection(
                     if (frame.fin) return message.toString("UTF-8")
                 }
                 OPCODE_CLOSE -> return null
-                OPCODE_PING -> runCatching { sendFrame(OPCODE_PONG, frame.payload) }
+                OPCODE_PING -> quietly { sendFrame(OPCODE_PONG, frame.payload) }
                 OPCODE_PONG -> Unit
                 else -> Unit
             }

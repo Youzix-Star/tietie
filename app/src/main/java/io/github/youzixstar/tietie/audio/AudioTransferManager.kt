@@ -10,6 +10,7 @@ import io.github.youzixstar.tietie.OutboxMode
 import io.github.youzixstar.tietie.StatusTone
 import io.github.youzixstar.tietie.Store
 import io.github.youzixstar.tietie.protocol.FileEvent
+import io.github.youzixstar.tietie.quietly
 import java.util.concurrent.Executors
 import kotlin.random.Random
 
@@ -26,7 +27,7 @@ private class AudioLinkException(message: String) : Exception(message)
  * answers with ACK only after the chunk has been written.
  */
 class AudioTransferManager(
-    context: Context,
+    private val context: Context,
     private val store: Store,
     private val emit: (AudioUiState) -> Unit,
 ) {
@@ -323,7 +324,7 @@ class AudioTransferManager(
     private fun waitControlResponse(gen: Int): AudioControl.Tone? {
         // Let the speaker's own tail and early reflections die down first.
         if (!sleepCancellable(ECHO_GUARD_MS, gen)) return null
-        val record = AudioInput.open() ?: throw AudioLinkException("无法打开麦克风，可能被占用")
+        val record = AudioInput.open(context) ?: throw AudioLinkException("无法打开麦克风，可能被占用")
         try {
             record.startRecording()
             if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
@@ -344,8 +345,8 @@ class AudioTransferManager(
                 }
             }
         } finally {
-            runCatching { record.stop() }
-            runCatching { record.release() }
+            quietly { record.stop() }
+            quietly { record.release() }
         }
         return null
     }
@@ -510,7 +511,7 @@ class AudioTransferManager(
             }
         }
 
-        val record = AudioInput.open()
+        val record = AudioInput.open(context)
         if (record == null) {
             controlExecutor.shutdownNow()
             throw AudioLinkException("无法打开麦克风，可能被占用")
@@ -534,8 +535,8 @@ class AudioTransferManager(
                 if (read > 0) demodulator.feed(buffer, 0, read)
             }
         } finally {
-            runCatching { record.stop() }
-            runCatching { record.release() }
+            quietly { record.stop() }
+            quietly { record.release() }
             controlExecutor.shutdownNow()
             Logs.i(TAG, "receiver stopped")
         }

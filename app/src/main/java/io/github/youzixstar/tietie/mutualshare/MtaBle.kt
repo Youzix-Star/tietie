@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattConnectionSettings
 import android.bluetooth.BluetoothGattServer
 import android.bluetooth.BluetoothGattServerCallback
 import android.bluetooth.BluetoothGattService
@@ -23,8 +24,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
+import androidx.annotation.RequiresApi
 import java.util.TreeMap
 import java.util.UUID
+import java.util.concurrent.Executor
 
 /**
  * Receiver-side BLE peripheral: advertises the MTA vendor service-data
@@ -58,7 +61,7 @@ internal class MtaBleReceiver(
     private var started = false
     private var fallbackAdvertised = false
 
-    @SuppressLint("MissingPermission")
+    @SuppressLint("MissingPermission", "HardwareIds")
     private fun localMac(): String {
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -216,6 +219,7 @@ internal class MtaBleReceiver(
         }
     }
 
+    @SuppressLint("MissingPermission")
     private val gattCallback = object : BluetoothGattServerCallback() {
         override fun onServiceAdded(status: Int, service: BluetoothGattService?) {
             log("GATT 服务已添加 status=$status uuid=${service?.uuid}")
@@ -525,7 +529,12 @@ internal class MtaGattClient(
     @SuppressLint("MissingPermission")
     fun connect() {
         try {
-            gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+            gatt = if (Build.VERSION.SDK_INT >= 37) {
+                connectGattApi37(device)
+            } else {
+                @Suppress("DEPRECATION")
+                device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+            }
             if (gatt == null) {
                 onError("无法连接蓝牙设备")
                 return
@@ -536,6 +545,20 @@ internal class MtaGattClient(
         } catch (e: Exception) {
             onError("连接蓝牙失败：${e.message}")
         }
+    }
+
+    @RequiresApi(37)
+    @SuppressLint("MissingPermission")
+    private fun connectGattApi37(device: BluetoothDevice): BluetoothGatt? {
+        val settings = BluetoothGattConnectionSettings.Builder()
+            .setAutoConnectEnabled(false)
+            .setTransport(BluetoothDevice.TRANSPORT_LE)
+            .build()
+        return device.connectGatt(
+            settings,
+            Executor { task -> mainHandler.post(task) },
+            gattCallback,
+        )
     }
 
     @SuppressLint("MissingPermission")
@@ -682,7 +705,7 @@ internal class MtaGattClient(
             }
         }
 
-        @Suppress("DEPRECATION")
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
         override fun onCharacteristicRead(
             gatt: BluetoothGatt,
             characteristic: BluetoothGattCharacteristic,

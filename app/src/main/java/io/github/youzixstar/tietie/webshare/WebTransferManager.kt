@@ -1,9 +1,9 @@
 package io.github.youzixstar.tietie.webshare
 
 import android.content.Context
-import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import androidx.core.net.toUri
 import io.github.youzixstar.tietie.BuildConfig
 import io.github.youzixstar.tietie.LanRole
 import io.github.youzixstar.tietie.Logs
@@ -15,6 +15,7 @@ import io.github.youzixstar.tietie.Store
 import io.github.youzixstar.tietie.WebUiState
 import io.github.youzixstar.tietie.formatBytes
 import io.github.youzixstar.tietie.lansend.formatLanSpeed
+import io.github.youzixstar.tietie.quietly
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.Inet4Address
@@ -238,11 +239,11 @@ class WebTransferManager(
             val file = store.getOutgoingFile() ?: return null
             if (file.completed) throw WebPrepException("这个文件已发送完成，请重新选择")
             if (file.totalSize <= 0L) throw WebPrepException("文件为空")
-            val mime = runCatching { context.contentResolver.getType(Uri.parse(file.uri)) }
+            val mime = runCatching { context.contentResolver.getType(file.uri.toUri()) }
                 .getOrNull()
                 ?.takeIf { it.isNotBlank() }
                 ?: "application/octet-stream"
-            val uri = Uri.parse(file.uri)
+            val uri = file.uri.toUri()
             return WebShareSource(
                 id = UUID.randomUUID().toString(),
                 name = file.name,
@@ -286,7 +287,7 @@ class WebTransferManager(
             val boundPort = instance.start(PREFERRED_PORT)
             val urls = localUrls(boundPort)
             if (urls.isEmpty()) {
-                runCatching { instance.stop() }
+                quietly { instance.stop() }
                 synchronized(lock) {
                     if (gen == runtimeGen) {
                         serverActive = false
@@ -327,13 +328,13 @@ class WebTransferManager(
                 }
             }
             if (!accepted) {
-                runCatching { instance.stop() }
+                quietly { instance.stop() }
                 return
             }
             Logs.i(TAG, "web server ready gen=$gen port=$boundPort urls=$urls role=${state.role}")
         } catch (e: Exception) {
             Logs.e(TAG, "start web server failed", e)
-            runCatching { srv?.stop() }
+            quietly { srv?.stop() }
             synchronized(lock) {
                 if (gen == runtimeGen) {
                     serverActive = false
@@ -385,7 +386,7 @@ class WebTransferManager(
                 emit(state)
             }
         }
-        runCatching { srv?.stop() }
+        quietly { srv?.stop() }
     }
 
     // ------------------------------------------------------------------ server listener

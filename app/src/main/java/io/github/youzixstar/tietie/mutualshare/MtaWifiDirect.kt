@@ -17,6 +17,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.annotation.RequiresApi
+import io.github.youzixstar.tietie.quietly
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
@@ -79,6 +81,7 @@ internal class MtaP2pHost(
         }
     }
 
+    @SuppressLint("MissingPermission")
     private fun pollGroup(
         onReady: (MtaP2pGroup) -> Unit,
         onError: (String) -> Unit,
@@ -100,7 +103,11 @@ internal class MtaP2pHost(
                 if (group != null && !group.networkName.isNullOrEmpty()) {
                     val ssid = group.networkName.orEmpty()
                     val psk = runCatching { group.passphrase }.getOrNull().orEmpty()
-                    val freq = runCatching { group.frequency }.getOrNull() ?: 0
+                    val freq = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        runCatching { group.frequency }.getOrDefault(0)
+                    } else {
+                        0
+                    }
                     val owner = runCatching { group.owner?.deviceAddress }.getOrNull().orEmpty()
                     val bssid = p2pInterfaceMac()
                     active = false
@@ -149,7 +156,7 @@ internal class MtaP2pHost(
         manager = null
         channel = null
         if (mgr != null && ch != null) {
-            runCatching { mgr.removeGroup(ch, null) }
+            quietly { mgr.removeGroup(ch, null) }
         }
     }
 
@@ -199,17 +206,18 @@ internal class MtaP2pJoiner(
         mainHandler.removeCallbacksAndMessages(null)
         val c = cleanup
         cleanup = null
-        runCatching { c?.invoke() }
+        quietly { c?.invoke() }
     }
 
     private fun finishError(onError: (String) -> Unit, message: String) {
         if (cancelled) return
         val c = cleanup
         cleanup = null
-        runCatching { c?.invoke() }
+        quietly { c?.invoke() }
         onError(message)
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     @SuppressLint("MissingPermission")
     private fun joinWithSpecifier(
         info: MtaP2pInfo,
@@ -226,10 +234,9 @@ internal class MtaP2pJoiner(
         var callbackRef: ConnectivityManager.NetworkCallback? = null
         var timeoutRunnable: Runnable? = null
         val unregister: () -> Unit = {
-            callbackRef?.let { cb -> runCatching { cm.unregisterNetworkCallback(cb) } }
+            callbackRef?.let { cb -> quietly { cm.unregisterNetworkCallback(cb) } }
             callbackRef = null
             timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-            Unit
         }
         cleanup = unregister
 
@@ -240,8 +247,7 @@ internal class MtaP2pJoiner(
                 val gateway = gatewayOf(cm, network)
                 log("已连接对方热点，网关 $gateway")
                 cleanup = {
-                    runCatching { cm.unregisterNetworkCallback(this) }
-                    Unit
+                    quietly { cm.unregisterNetworkCallback(this) }
                 }
                 onReady(
                     MtaP2pJoinResult(
@@ -252,8 +258,7 @@ internal class MtaP2pJoiner(
                             raw
                         },
                         release = {
-                            runCatching { cm.unregisterNetworkCallback(this) }
-                            Unit
+                            quietly { cm.unregisterNetworkCallback(this) }
                         },
                     ),
                 )
@@ -337,8 +342,7 @@ internal class MtaP2pJoiner(
             var discoverStartedAt = 0L
 
             val release: () -> Unit = {
-                runCatching { mgr.removeGroup(ch, null) }
-                Unit
+                quietly { mgr.removeGroup(ch, null) }
             }
             cleanup = release
 
@@ -347,7 +351,7 @@ internal class MtaP2pJoiner(
                 mainHandler.removeCallbacksAndMessages(null)
                 val c = cleanup
                 cleanup = null
-                runCatching { c?.invoke() }
+                quietly { c?.invoke() }
                 if (!cancelled) onError(message)
             }
 

@@ -157,6 +157,6 @@ class FileAssemblerTest {
         assembler.clear()
 
         assertNull(assembler.currentState())
-        assertFalse(File(result.finalPath!!).exists())
+        assertFalse(File(result.finalPath).exists())
     }
 }

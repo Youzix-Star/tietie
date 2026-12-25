@@ -1,12 +1,17 @@
 package io.github.youzixstar.tietie.audio
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import io.github.youzixstar.tietie.Logs
+import io.github.youzixstar.tietie.quietly
 
 /** Thin wrappers around the platform audio APIs used by the acoustic link. */
 internal object AudioOutput {
@@ -84,9 +89,9 @@ internal object AudioOutput {
             Logs.e(TAG, "AudioTrack playback failed", e)
             return false
         } finally {
-            runCatching { track.pause() }
-            runCatching { track.flush() }
-            runCatching { track.release() }
+            quietly { track.pause() }
+            quietly { track.flush() }
+            quietly { track.release() }
         }
     }
 
@@ -109,8 +114,14 @@ internal object AudioInput {
     private const val TAG = "AUDIO"
     private const val SAMPLE_RATE = AudioModem.SAMPLE_RATE
 
-    /** Opens a mono 48 kHz PCM16 microphone capture, or null when unavailable. */
-    fun open(): AudioRecord? {
+    /** Opens a mono 48 kHz PCM16 microphone capture, or null when permission/hardware is unavailable. */
+    fun open(context: Context): AudioRecord? {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            Logs.w(TAG, "AudioRecord denied: RECORD_AUDIO not granted")
+            return null
+        }
         val minBuffer = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
@@ -134,7 +145,7 @@ internal object AudioInput {
         }
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             Logs.e(TAG, "AudioRecord not initialized (state=${record.state})")
-            runCatching { record.release() }
+            quietly { record.release() }
             return null
         }
         return record

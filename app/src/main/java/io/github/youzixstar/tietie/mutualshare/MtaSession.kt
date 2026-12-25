@@ -1,6 +1,7 @@
 package io.github.youzixstar.tietie.mutualshare
 
 import io.github.youzixstar.tietie.lansend.LocalSendIdentity
+import io.github.youzixstar.tietie.quietly
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.BufferedInputStream
@@ -239,7 +240,7 @@ class MtaSendServer(
 
     private fun sendStatus(wsConn: MtaWsConnection, type: Int, reason: String?) {
         val msg = MtaWsMessage.statusAction(frameSeq.next(), MtaStatus(taskId, type, reason))
-        runCatching { wsConn.sendText(msg.serialize()) }
+        quietly { wsConn.sendText(msg.serialize()) }
     }
 
     private fun handleDownload(socket: Socket, head: MtaHttp.Head) {
@@ -290,13 +291,13 @@ class MtaSendServer(
             log("下载发送失败: ${e.message}")
             if (finished == null) finish(Result(Kind.FAILED, e.message ?: "发送失败"))
         } finally {
-            runCatching { socket.close() }
+            quietly { socket.close() }
         }
     }
 
     private fun reportProgress(delta: Long) {
         val sent = sentBytes.addAndGet(delta)
-        runCatching { onProgress(sent.coerceAtMost(totalBytes), totalBytes) }
+        quietly { onProgress(sent.coerceAtMost(totalBytes), totalBytes) }
     }
 
     private fun finish(result: Result) {
@@ -339,16 +340,16 @@ class MtaSendServer(
     fun close() {
         running = false
         synchronized(lock) {
-            runCatching { ws?.sendClose() }
-            serverSocket?.let { runCatching { it.close() } }
+            quietly { ws?.sendClose() }
+            serverSocket?.let { quietly { it.close() } }
             serverSocket = null
-            openSockets.forEach { runCatching { it.close() } }
+            openSockets.forEach { quietly { it.close() } }
             openSockets.clear()
         }
     }
 
     private fun closeQuietly(socket: Socket) {
-        runCatching { socket.close() }
+        quietly { socket.close() }
         synchronized(lock) { openSockets.remove(socket) }
     }
 
@@ -418,7 +419,7 @@ class MtaReceiveClient(
     fun abort() {
         aborted = true
         synchronized(lock) {
-            openSockets.forEach { runCatching { it.close() } }
+            openSockets.forEach { quietly { it.close() } }
             openSockets.clear()
         }
     }
@@ -573,7 +574,7 @@ class MtaReceiveClient(
                             val b = super.read()
                             if (b >= 0) {
                                 val got = receivedProgress.incrementAndGet()
-                                runCatching { onProgress(got, totalForProgress) }
+                                quietly { onProgress(got, totalForProgress) }
                             }
                             return b
                         }
@@ -583,7 +584,7 @@ class MtaReceiveClient(
                             val n = super.read(b, off, len)
                             if (n > 0) {
                                 val got = receivedProgress.addAndGet(n.toLong())
-                                runCatching { onProgress(got, totalForProgress) }
+                                quietly { onProgress(got, totalForProgress) }
                             }
                             return n
                         }
@@ -608,17 +609,17 @@ class MtaReceiveClient(
             frameSeq.next(),
             MtaStatus(request.taskId, if (complete) Mta.STATUS_OK else Mta.STATUS_INCOMPLETE, null),
         )
-        runCatching { wsSocket.soTimeout = 1500 }
-        runCatching { ws.sendText(statusMsg.serialize()) }
-        runCatching { awaitAck(ws, MtaWsMessage.NAME_STATUS) }
-        runCatching { Thread.sleep(150) }
+        quietly { wsSocket.soTimeout = 1500 }
+        quietly { ws.sendText(statusMsg.serialize()) }
+        quietly { awaitAck(ws, MtaWsMessage.NAME_STATUS) }
+        quietly { Thread.sleep(150) }
         return Result(accepted = true, complete = complete, files = extracted)
     }
 
     private fun sendStatusSafe(ws: MtaWsConnection, seq: MtaFrameSeq, taskId: String, type: Int, reason: String?) {
         val msg = MtaWsMessage.statusAction(seq.next(), MtaStatus(taskId, type, reason))
-        runCatching { ws.sendText(msg.serialize()) }
-        runCatching { awaitAck(ws, MtaWsMessage.NAME_STATUS) }
+        quietly { ws.sendText(msg.serialize()) }
+        quietly { awaitAck(ws, MtaWsMessage.NAME_STATUS) }
     }
 
     private fun sendStatus(ws: MtaWsConnection, seq: MtaFrameSeq, taskId: String, type: Int, reason: String?) {
@@ -655,7 +656,7 @@ class MtaReceiveClient(
     }
 
     private fun closeQuietly(socket: Socket) {
-        runCatching { socket.close() }
+        quietly { socket.close() }
         synchronized(lock) { openSockets.remove(socket) }
     }
 }

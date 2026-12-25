@@ -2,7 +2,6 @@ package io.github.youzixstar.tietie.ui
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -41,9 +40,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import io.github.youzixstar.tietie.BuildConfig
 import io.github.youzixstar.tietie.UpdateChecker
 import io.github.youzixstar.tietie.UpdateInfo
+import io.github.youzixstar.tietie.quietly
 import io.github.youzixstar.tietie.ui.effect.BgEffectBackground
 import io.github.youzixstar.tietie.ui.egg.EggController
 import io.github.youzixstar.tietie.ui.egg.EggOverlay
@@ -168,7 +169,7 @@ internal fun AboutScreen(
                         )
                         BasicComponent(
                             title = "检查更新",
-                            summary = if (checkingUpdate) "正在检查…" else "自动检测 GitHub Release",
+                            summary = if (checkingUpdate) "正在检查…" else "自动检测新版本",
                             onClick = {
                                 if (!checkingUpdate) {
                                     checkingUpdate = true
@@ -191,12 +192,12 @@ internal fun AboutScreen(
                         )
                         BasicComponent(
                             title = "开源许可",
-                            summary = "使用的开源项目与许可证",
+                            summary = "开源项目与许可证",
                             onClick = onOpenLicenses,
                         )
                         BasicComponent(
                             title = "诊断日志",
-                            summary = "查看 NFC 与传输过程记录",
+                            summary = "查看运行与传输日志",
                             onClick = onOpenLogs,
                         )
                     }
@@ -249,7 +250,7 @@ internal fun AboutScreen(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                NoteBlockMark(egg, 88.dp)
+                NoteBlockMark(egg, size = 88.dp)
             }
             Text(
                 text = "NekoShare",
@@ -317,7 +318,7 @@ internal fun AboutScreen(
             onDismissRequest = { upToDate = false },
             backdrop = pageBackdrop,
             title = "检查更新",
-            summary = "已是最新版本 v${BuildConfig.VERSION_NAME}",
+            summary = "已是最新版本",
             onDismissFinished = { upToDate = false },
         ) {
             TextButton(
@@ -346,7 +347,7 @@ internal fun AboutScreen(
 }
 
 private fun openUrl(context: Context, url: String) {
-    runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    quietly {
+        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
     }
 }

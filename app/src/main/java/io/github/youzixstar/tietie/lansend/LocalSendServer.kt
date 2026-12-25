@@ -1,5 +1,6 @@
 package io.github.youzixstar.tietie.lansend
 
+import io.github.youzixstar.tietie.quietly
 import kotlinx.serialization.encodeToString
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -107,7 +108,7 @@ class LocalSendServer(
                 return socket.localPort
             } catch (e: Exception) {
                 lastError = e
-                runCatching { socket.close() }
+                quietly { socket.close() }
             }
         }
         throw IOException("无法绑定端口", lastError)
@@ -115,9 +116,9 @@ class LocalSendServer(
 
     fun stop() {
         stopped = true
-        runCatching { serverSocket?.close() }
+        quietly { serverSocket?.close() }
         serverSocket = null
-        for (socket in sockets.toList()) runCatching { socket.close() }
+        for (socket in sockets.toList()) quietly { socket.close() }
         sockets.clear()
         synchronized(lock) {
             session?.let { cleanupTempFiles(it) }
@@ -150,7 +151,7 @@ class LocalSendServer(
                 workers.execute { handle(client) }
             } catch (_: Exception) {
                 sockets.remove(client)
-                runCatching { client.close() }
+                quietly { client.close() }
             }
         }
     }
@@ -164,11 +165,11 @@ class LocalSendServer(
             try {
                 handleRequest(input, output, socket)
             } catch (e: HttpError) {
-                runCatching {
+                quietly {
                     respondJson(output, e.code, e.reason, ErrorResponse(e.message))
                 }
             } catch (_: Exception) {
-                runCatching {
+                quietly {
                     respondJson(output, 500, "Internal Server Error", ErrorResponse("Internal error"))
                 }
             }
@@ -176,7 +177,7 @@ class LocalSendServer(
             // Socket setup failed; nothing to answer.
         } finally {
             sockets.remove(socket)
-            runCatching { socket.close() }
+            quietly { socket.close() }
         }
     }
 
@@ -348,7 +349,7 @@ class LocalSendServer(
             checkSessionFinished(active)
             respondEmpty(output, 200, "OK")
         } catch (e: Exception) {
-            runCatching { tempFile.delete() }
+            quietly { tempFile.delete() }
             file.tempFile = null
             synchronized(lock) {
                 active.busy.remove(fileId)
@@ -372,7 +373,7 @@ class LocalSendServer(
         query: Map<String, String>,
         ip: String,
     ) {
-        runCatching { readBodyBytes(input, headers, 64 * 1024) }
+        quietly { readBodyBytes(input, headers, 64 * 1024) }
         val sid = query["sessionId"]
         var cancelled: String? = null
         synchronized(lock) {
@@ -406,7 +407,7 @@ class LocalSendServer(
     private fun cleanupTempFiles(active: ActiveSession) {
         for (file in active.files.values) {
             if (!file.done) {
-                file.tempFile?.let { runCatching { it.delete() } }
+                file.tempFile?.let { quietly { it.delete() } }
                 file.tempFile = null
             }
         }

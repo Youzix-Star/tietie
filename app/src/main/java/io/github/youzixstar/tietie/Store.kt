@@ -2,7 +2,8 @@ package io.github.youzixstar.tietie
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.net.Uri
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import io.github.youzixstar.tietie.protocol.FileAssembler
 import io.github.youzixstar.tietie.protocol.FileEvent
 import io.github.youzixstar.tietie.protocol.FileNames
@@ -137,9 +138,8 @@ class Store private constructor(context: Context) {
 
     @Synchronized
     fun setOutbox(text: String) {
-        val value = text ?: ""
-        if (getOutbox() == value) return
-        prefs.edit().putString(KEY_OUTBOX, value).apply()
+        if (getOutbox() == text) return
+        prefs.edit { putString(KEY_OUTBOX, text) }
     }
 
     // ------------------------------------------------------------------ settings
@@ -154,7 +154,7 @@ class Store private constructor(context: Context) {
         val value = kb.coerceIn(MIN_CHUNK_KB, MAX_CHUNK_KB)
         if (getChunkKb() == value) return
         Logs.i(TAG, "chunk size ${getChunkKb()} KB -> $value KB")
-        prefs.edit().putInt(KEY_CHUNK_KB, value).apply()
+        prefs.edit { putInt(KEY_CHUNK_KB, value) }
     }
 
     /** Whether the app checks GitHub Releases automatically on launch. */
@@ -165,7 +165,7 @@ class Store private constructor(context: Context) {
     fun setAutoUpdateEnabled(enabled: Boolean) {
         if (isAutoUpdateEnabled() == enabled) return
         Logs.i(TAG, "auto update -> $enabled")
-        prefs.edit().putBoolean(KEY_AUTO_UPDATE, enabled).apply()
+        prefs.edit { putBoolean(KEY_AUTO_UPDATE, enabled) }
     }
 
     /** Whether Monet dynamic colors are used instead of the default palette. */
@@ -176,7 +176,7 @@ class Store private constructor(context: Context) {
     fun setMonetEnabled(enabled: Boolean) {
         if (isMonetEnabled() == enabled) return
         Logs.i(TAG, "monet colors -> $enabled")
-        prefs.edit().putBoolean(KEY_MONET, enabled).apply()
+        prefs.edit { putBoolean(KEY_MONET, enabled) }
     }
 
     @Synchronized
@@ -186,7 +186,7 @@ class Store private constructor(context: Context) {
     fun setOutboxMode(mode: OutboxMode) {
         if (getOutboxMode() == mode) return
         Logs.i(TAG, "outbox mode ${getOutboxMode()} -> $mode")
-        prefs.edit().putString(KEY_MODE, mode.key).apply()
+        prefs.edit { putString(KEY_MODE, mode.key) }
     }
 
     // ------------------------------------------------------------------ outgoing file
@@ -218,10 +218,10 @@ class Store private constructor(context: Context) {
             totalSize = size,
             sentOffset = 0L,
         )
-        prefs.edit()
-            .putString(KEY_OUTGOING, outgoingToJson(file))
-            .putString(KEY_MODE, OutboxMode.FILE.key)
-            .apply()
+        prefs.edit {
+            putString(KEY_OUTGOING, outgoingToJson(file))
+            putString(KEY_MODE, OutboxMode.FILE.key)
+        }
         Logs.i(
             TAG,
             "outgoing file selected name='${file.name}' size=${file.totalSize}B " +
@@ -232,7 +232,7 @@ class Store private constructor(context: Context) {
     @Synchronized
     fun clearOutgoingFile() {
         Logs.i(TAG, "clear outgoing file (${getOutgoingFile()?.let { "'${it.name}' sent=${it.sentOffset}/${it.totalSize}" } ?: "none"})")
-        prefs.edit().remove(KEY_OUTGOING).apply()
+        prefs.edit { remove(KEY_OUTGOING) }
     }
 
     /** Starts sending the current file from the beginning again with a fresh transfer id. */
@@ -249,7 +249,7 @@ class Store private constructor(context: Context) {
     }
 
     private fun saveOutgoingFile(file: OutgoingFile) {
-        prefs.edit().putString(KEY_OUTGOING, outgoingToJson(file)).apply()
+        prefs.edit { putString(KEY_OUTGOING, outgoingToJson(file)) }
     }
 
     private fun outgoingToJson(file: OutgoingFile): String = JSONObject().apply {
@@ -273,7 +273,7 @@ class Store private constructor(context: Context) {
     @Synchronized
     fun clearHistory() {
         Logs.i(TAG, "clear history (entries=${getHistory().size}, incoming=${assembler.currentState()})")
-        prefs.edit().putString(KEY_HISTORY, KEY_HISTORY_DEFAULT).apply()
+        prefs.edit { putString(KEY_HISTORY, KEY_HISTORY_DEFAULT) }
         try {
             assembler.clear()
         } catch (_: RuntimeException) {
@@ -315,7 +315,7 @@ class Store private constructor(context: Context) {
             }
             array.put(item)
         }
-        prefs.edit().putString(KEY_HISTORY, array.toString()).apply()
+        prefs.edit { putString(KEY_HISTORY, array.toString()) }
     }
 
     private fun parseHistory(raw: String?): List<HistoryEntry> {
@@ -771,7 +771,7 @@ class Store private constructor(context: Context) {
 
     private fun readUriRange(uriString: String, offset: Long, length: Int): ByteArray? {
         if (length <= 0) return null
-        val uri = Uri.parse(uriString)
+        val uri = uriString.toUri()
         // 文件型 content URI 可直接 seek 到 offset，避免每次分片都从头 skip（大文件是 O(n²)）。
         try {
             resolver.openFileDescriptor(uri, "r")?.let { pfd ->

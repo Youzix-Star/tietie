@@ -1,8 +1,8 @@
 package io.github.youzixstar.tietie.ui
 
-import android.app.Activity
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -63,7 +63,6 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -141,7 +140,6 @@ import io.github.youzixstar.tietie.TieTieUiState
 import io.github.youzixstar.tietie.formatBytes
 import io.github.youzixstar.tietie.formatTime
 import io.github.youzixstar.tietie.protocol.IncomingFile
-import io.github.youzixstar.tietie.protocol.Protocol
 import io.github.youzixstar.tietie.protocol.Utf8
 import io.github.youzixstar.tietie.qrxfer.QrSettings
 import kotlinx.coroutines.launch
@@ -207,7 +205,7 @@ fun TieTieApp(
         val pageBackdrop = rememberTieTieBackdrop()
         val colors = MiuixTheme.colorScheme
         val backStack = rememberNavBackStack<TieTieRoute>(TieTieRoute.Main)
-        val activity = LocalContext.current as? Activity
+        val activity = LocalActivity.current
         var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
         LaunchedEffect(state.autoUpdate) {
             if (state.autoUpdate) {
@@ -1385,6 +1383,7 @@ internal fun TransferModeBar(
 }
 
 @Composable
+@Suppress("DEPRECATION") // TODO: Miuix 后续迁移 TextFieldState 重载
 internal fun CustomChunkDialog(
     currentKb: Int,
     backdrop: Backdrop?,
@@ -1398,9 +1397,8 @@ internal fun CustomChunkDialog(
         show = true,
         onDismissRequest = onDismiss,
         backdrop = backdrop,
-        title = "自定义单次传输大小",
-        summary = "范围 ${Store.MIN_CHUNK_KB}–${Store.MAX_CHUNK_KB} KB，" +
-            "上限为协议单个信封 ${Protocol.MAX_PAYLOAD / 1024} KB",
+        title = "单次传输大小",
+        summary = "${Store.MIN_CHUNK_KB}–${Store.MAX_CHUNK_KB} KB",
         onDismissFinished = onDismiss,
     ) {
         MiuixTextField(
@@ -1418,7 +1416,7 @@ internal fun CustomChunkDialog(
         if (parsed != null && !valid) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "范围 ${Store.MIN_CHUNK_KB}–${Store.MAX_CHUNK_KB} KB，单个信封装不下更多",
+                text = "超出 ${Store.MIN_CHUNK_KB}–${Store.MAX_CHUNK_KB} KB 范围",
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.error,
                 modifier = Modifier.padding(start = 4.dp),
@@ -1436,7 +1434,7 @@ internal fun CustomChunkDialog(
                 Text(text = "取消", style = MiuixTheme.textStyles.button)
             }
             GlassDialogButton(
-                onClick = { if (valid) onConfirm(parsed!!) },
+                onClick = { if (valid) onConfirm(parsed) },
                 modifier = Modifier.weight(1f),
                 enabled = valid,
                 role = GlassDialogButtonRole.Primary,
@@ -1707,7 +1705,7 @@ internal fun OutboxCard(
                 value = outboxText,
                 onValueChange = onTextChange,
                 modifier = Modifier.fillMaxWidth(),
-                label = "输入要发送的文字",
+                label = "输入文字",
                 useLabelAsPlaceholder = true,
                 enabled = editable,
                 textStyle = MiuixTheme.textStyles.body1,
@@ -2157,26 +2155,26 @@ private fun NfcHelpDialog(
         title = "对方钱包抢了 NFC",
         summary = when (issue) {
             NfcIssue.PEER_WALLET_6A82 ->
-                "对方的钱包或门禁卡先应答了，NekoShare 的请求没送到。"
+                "对方的钱包或门禁卡抢先应答。"
             NfcIssue.PEER_MIFARE_NO_ISODEP ->
-                "对方在用门禁卡模式应答，NekoShare 连不上。"
+                "对方仅开启了门禁卡模拟。"
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "让对方手机改一下钱包：",
+                text = "让对方手机任选一项调整：",
                 style = MiuixTheme.textStyles.subtitle,
                 color = colors.onSurface,
             )
             Text(
-                text = "· 钱包里取消门禁卡、公交卡的默认卡\n" +
-                    "· 系统 NFC 的默认钱包改成「使用 HCE 钱包」，或在「触碰付款」里切走钱包\n" +
-                    "· 关掉快速分享里的「轻触分享」",
+                text = "· 取消默认门禁卡或公交卡\n" +
+                    "· 关闭默认 NFC 钱包或切换「触碰付款」\n" +
+                    "· 关闭快速分享的「轻触分享」",
                 style = MiuixTheme.textStyles.body2,
                 color = colors.onSurfaceVariantSummary,
             )
             Text(
-                text = "改完回来再点「去贴」。",
+                text = "改好后再贴一次即可。",
                 style = MiuixTheme.textStyles.body2,
                 color = colors.onSurfaceVariantSummary,
             )
@@ -2215,7 +2213,7 @@ internal fun ClearHistoryDialog(
         onDismissRequest = onDismiss,
         backdrop = backdrop,
         title = "清空记录？",
-        summary = "本机收到的文字、文件和未完成的接收进度都会被删除，无法恢复。",
+        summary = "删除后无法恢复，未传完的文件需重新接收。",
     ) {
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

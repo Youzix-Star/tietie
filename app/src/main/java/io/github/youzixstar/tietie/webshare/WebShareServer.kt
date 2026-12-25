@@ -1,5 +1,6 @@
 package io.github.youzixstar.tietie.webshare
 
+import io.github.youzixstar.tietie.quietly
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -112,7 +113,7 @@ class WebShareServer(
                 return socket.localPort
             } catch (e: Exception) {
                 lastError = e
-                runCatching { socket.close() }
+                quietly { socket.close() }
             }
         }
         throw IOException("无法绑定端口", lastError)
@@ -120,9 +121,9 @@ class WebShareServer(
 
     fun stop() {
         stopped = true
-        runCatching { serverSocket?.close() }
+        quietly { serverSocket?.close() }
         serverSocket = null
-        for (socket in sockets.toList()) runCatching { socket.close() }
+        for (socket in sockets.toList()) quietly { socket.close() }
         sockets.clear()
         workers.shutdownNow()
     }
@@ -143,7 +144,7 @@ class WebShareServer(
                 workers.execute { handle(client) }
             } catch (_: Exception) {
                 sockets.remove(client)
-                runCatching { client.close() }
+                quietly { client.close() }
             }
         }
     }
@@ -157,15 +158,15 @@ class WebShareServer(
             try {
                 handleRequest(input, output, socket)
             } catch (e: WebHttpError) {
-                runCatching { respondJson(output, e.code, e.reason, """{"ok":false,"error":${jsonString(e.message ?: e.reason)}}""") }
+                quietly { respondJson(output, e.code, e.reason, """{"ok":false,"error":${jsonString(e.message ?: e.reason)}}""") }
             } catch (_: Exception) {
-                runCatching { respondJson(output, 500, "Internal Server Error", """{"ok":false,"error":"Internal error"}""") }
+                quietly { respondJson(output, 500, "Internal Server Error", """{"ok":false,"error":"Internal error"}""") }
             }
         } catch (_: Exception) {
             // Socket setup failed; nothing to answer.
         } finally {
             sockets.remove(socket)
-            runCatching { socket.close() }
+            quietly { socket.close() }
         }
     }
 
@@ -307,7 +308,7 @@ class WebShareServer(
             respondJson(output, 200, "OK", """{"ok":true,"name":${jsonString(name)},"size":$received}""")
         } catch (e: Exception) {
             if (!completed) {
-                runCatching { tempFile.delete() }
+                quietly { tempFile.delete() }
                 listener.onUploadFailed(remote, sessionId, name, e.message ?: "Upload failed")
             }
             if (e is WebHttpError) throw e

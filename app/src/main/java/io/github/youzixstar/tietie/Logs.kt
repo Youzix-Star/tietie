@@ -172,8 +172,8 @@ object Logs {
             entries.clear()
             val dir = logDir ?: return
             writer.execute {
-                runCatching { File(dir, FILE_NAME).delete() }
-                runCatching { File(dir, "$FILE_NAME.1").delete() }
+                quietly { File(dir, FILE_NAME).delete() }
+                quietly { File(dir, "$FILE_NAME.1").delete() }
             }
         }
     }

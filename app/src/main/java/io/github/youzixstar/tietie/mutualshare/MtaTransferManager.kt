@@ -3,9 +3,10 @@ package io.github.youzixstar.tietie.mutualshare
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import io.github.youzixstar.tietie.LanDevice
 import io.github.youzixstar.tietie.LanRole
 import io.github.youzixstar.tietie.LanUiState
@@ -18,6 +19,7 @@ import io.github.youzixstar.tietie.Store
 import io.github.youzixstar.tietie.formatBytes
 import io.github.youzixstar.tietie.lansend.LocalSendIdentity
 import io.github.youzixstar.tietie.lansend.formatLanSpeed
+import io.github.youzixstar.tietie.quietly
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -120,7 +122,7 @@ class MtaTransferManager(
             val bytes = ByteArray(8)
             SecureRandom().nextBytes(bytes)
             stored = MtaCrypto.hexLower(bytes)
-            prefs.edit().putString(KEY_DEVICE_ID, stored).apply()
+            prefs.edit { putString(KEY_DEVICE_ID, stored) }
         }
         deviceId = stored.lowercase(Locale.US)
         val model = runCatching { Build.MODEL?.trim() }.getOrNull().orEmpty()
@@ -261,10 +263,10 @@ class MtaTransferManager(
                 }
             }
         }
-        runCatching { stopScan?.stop() }
-        runCatching { stopAdv?.stop() }
-        runCatching { abortJoiner?.cancel() }
-        runCatching { abortClient?.abort() }
+        quietly { stopScan?.stop() }
+        quietly { stopAdv?.stop() }
+        quietly { abortJoiner?.cancel() }
+        quietly { abortClient?.abort() }
         if (startScan) startScanner()
         if (startAdv != null) startReceiver(startAdv)
     }
@@ -323,14 +325,14 @@ class MtaTransferManager(
             )
             emit(state)
         }
-        runCatching { srv?.cancelByUser() }
-        runCatching { srv?.close() }
-        runCatching { gatt?.close() }
-        runCatching { host?.stop() }
-        runCatching { joiner?.cancel() }
-        runCatching { client?.abort() }
-        runCatching { recv?.stop() }
-        runCatching { sc?.stop() }
+        quietly { srv?.cancelByUser() }
+        quietly { srv?.close() }
+        quietly { gatt?.close() }
+        quietly { host?.stop() }
+        quietly { joiner?.cancel() }
+        quietly { client?.abort() }
+        quietly { recv?.stop() }
+        quietly { sc?.stop() }
     }
 
     // ------------------------------------------------------------------ scanner (send role)
@@ -350,7 +352,7 @@ class MtaTransferManager(
             )
             scanner = sc
         }
-        runCatching { sc.start() }
+        quietly { sc.start() }
     }
 
     private fun onScannerDevices(gen: Int, list: List<MtaDevice>) {
@@ -423,7 +425,7 @@ class MtaTransferManager(
     )
 
     private fun startReceiver(r: MtaBleReceiver) {
-        runCatching { r.start() }
+        quietly { r.start() }
     }
 
     private fun onReceiverError(message: String) {
@@ -453,7 +455,7 @@ class MtaTransferManager(
             )
             emit(state)
         }
-        runCatching { recv?.stop() }
+        quietly { recv?.stop() }
     }
 
     private fun handleIncomingP2p(info: MtaP2pInfo) {
@@ -511,7 +513,7 @@ class MtaTransferManager(
                     if (joinRef.compareAndSet(null, result)) {
                         joinLatch.countDown()
                     } else {
-                        runCatching { result.release.invoke() }
+                        quietly { result.release.invoke() }
                     }
                 },
                 onError = { message ->
@@ -552,7 +554,7 @@ class MtaTransferManager(
             Logs.w(TAG, "receive failed: ${e.javaClass.simpleName}: ${e.message}")
             finishReceiveError(gen, receiveErrorMessage(e))
         } finally {
-            runCatching { joined?.release?.invoke() }
+            quietly { joined?.release?.invoke() }
             synchronized(lock) {
                 if (gen == receiveGen) {
                     activeJoiner = null
@@ -641,7 +643,7 @@ class MtaTransferManager(
             }
             return total
         } finally {
-            if (tmp.exists()) runCatching { tmp.delete() }
+            if (tmp.exists()) quietly { tmp.delete() }
         }
     }
 
@@ -754,7 +756,7 @@ class MtaTransferManager(
     }
 
     private fun copyTextToClipboard(text: String) {
-        runCatching {
+        quietly {
             val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             manager?.setPrimaryClip(ClipData.newPlainText("NekoShare", text))
         }
@@ -822,8 +824,8 @@ class MtaTransferManager(
             reconcile()
             return
         }
-        runCatching { sc?.pause() }
-        runCatching { sc?.resume() }
+        quietly { sc?.pause() }
+        quietly { sc?.resume() }
     }
 
     fun permissionDenied() {
@@ -866,9 +868,9 @@ class MtaTransferManager(
                 wantReceiver = true
             }
         }
-        runCatching { oldScanner?.stop() }
+        quietly { oldScanner?.stop() }
         if (restartScan) startScanner()
-        if (wantReceiver) runCatching { newReceiver?.start() }
+        if (wantReceiver) quietly { newReceiver?.start() }
     }
 
     fun toggle() {
@@ -968,9 +970,9 @@ class MtaTransferManager(
             }
         }
         if (cancelling) {
-            runCatching { srv?.cancelByUser() }
-            runCatching { gatt?.close() }
-            runCatching { host?.stop() }
+            quietly { srv?.cancelByUser() }
+            quietly { gatt?.close() }
+            quietly { host?.stop() }
             return
         }
         startSendTransfer()
@@ -1039,7 +1041,7 @@ class MtaTransferManager(
             if (file.completed) throw MtaPrepException("这个文件已发送完成，请重新选择")
             if (file.totalSize <= 0L) throw MtaPrepException("文件为空")
             if (file.totalSize > 0xFFFFFFFFL) throw MtaPrepException("互传联盟暂不支持超过 4GB 的文件")
-            val mime = runCatching { context.contentResolver.getType(Uri.parse(file.uri)) }
+            val mime = runCatching { context.contentResolver.getType(file.uri.toUri()) }
                 .getOrNull()
                 ?.takeIf { it.isNotBlank() }
                 ?: "application/octet-stream"
@@ -1095,14 +1097,14 @@ class MtaTransferManager(
                     val crcAndSize = computeCrc(gen, payload)
                         ?: return@Thread
                     effectiveSize = crcAndSize.second
-                    val uri = Uri.parse(payload.uri)
+                    val uri = payload.uri?.toUri()
                     listOf(
                         MtaZip.Source(
                             name = payload.name,
                             size = effectiveSize,
                             crc = crcAndSize.first,
                             open = {
-                                context.contentResolver.openInputStream(uri)
+                                context.contentResolver.openInputStream(uri ?: throw IOException("文件路径无效"))
                                     ?: throw IOException("无法读取文件")
                             },
                         ),
@@ -1175,7 +1177,7 @@ class MtaTransferManager(
                 server = sendServer
                 synchronized(lock) {
                     if (gen != sendGen) {
-                        runCatching { sendServer.close() }
+                        quietly { sendServer.close() }
                         return@Thread
                     }
                     activeServer = sendServer
@@ -1228,9 +1230,9 @@ class MtaTransferManager(
                     finishSendError(gen, sendErrorMessage(e))
                 }
             } finally {
-                runCatching { server?.close() }
-                runCatching { gatt?.close() }
-                runCatching { host?.stop() }
+                quietly { server?.close() }
+                quietly { gatt?.close() }
+                quietly { host?.stop() }
                 synchronized(lock) {
                     if (gen == sendGen) {
                         activeServer = null
@@ -1246,7 +1248,7 @@ class MtaTransferManager(
     private fun computeCrc(gen: Int, payload: MtaPayload): Pair<Long, Long>? {
         val crc = CRC32()
         var total = 0L
-        val input = context.contentResolver.openInputStream(Uri.parse(payload.uri))
+        val input = payload.uri?.toUri()?.let { context.contentResolver.openInputStream(it) }
             ?: throw MtaTransferException("无法读取文件")
         input.use { stream ->
             val buffer = ByteArray(64 * 1024)

@@ -157,7 +157,7 @@ class LocalSendTest {
         assertTrue(identity.save(dir))
         val reloaded = LocalSendIdentity.loadOrCreate(dir)
         assertNotNull(reloaded)
-        assertEquals(identity.fingerprint, reloaded!!.fingerprint)
+        assertEquals(identity.fingerprint, reloaded.fingerprint)
         assertEquals(identity.privateKey.encoded.toList(), reloaded.privateKey.encoded.toList())
         assertArrayEquals(identity.certDer, reloaded.certDer)
 

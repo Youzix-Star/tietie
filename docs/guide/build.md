@@ -64,6 +64,7 @@ npm run docs:preview  # 预览构建产物
 ```
 app/src/main/java/io/github/youzixstar/tietie/
 ├── audio/        # 4-FSK 声波传输
+├── light/        # 手电筒与光敏传感器光通信（实验性）
 ├── webshare/     # 本地 HTTP 服务器与网页互传
 ├── qrxfer/       # 动态二维码（光传输线格式 v3）
 ├── lansend/      # LocalSend 协议 v2.2（mDNS + mTLS + HTTP）
