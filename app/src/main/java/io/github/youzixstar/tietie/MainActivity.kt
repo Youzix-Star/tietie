@@ -56,6 +56,7 @@ import io.github.youzixstar.tietie.protocol.Protocol
 import io.github.youzixstar.tietie.protocol.ProtocolException
 import io.github.youzixstar.tietie.ui.TieTieApp
 import io.github.youzixstar.tietie.ui.TieTieTheme
+import io.github.youzixstar.tietie.ui.isGlassSupported
 import io.github.youzixstar.tietie.ui.welcome.WelcomeScreen
 import io.github.youzixstar.tietie.ui.welcome.welcomeDiscColor
 import java.io.File
@@ -308,48 +309,49 @@ class MainActivity : ComponentActivity() {
                     cornerClipMode = NavCornerClipMode.Leading,
                     dimAmount = 0.5f,
                     backdropColor = homeBackground,
-                    blockInputDuringTransition = false,
+                    blockInputDuringTransition = true,
                 )
             }
+            // 开场页始终留在栈底作为展开源；返回键直接退出，不再出栈回放开场页。
             NavDisplay(
                 backStack = rootStack,
                 modifier = Modifier.fillMaxSize(),
-                onBack = {
-                    if (rootStack.size > 1) rootStack.removeLastOrNull() else finish()
-                },
+                onBack = { finish() },
                 transition = expansion,
                 effects = navEffects,
             ) {
                 entry<RootRoute.Welcome> {
+                    // 展开结束后把开场页收成空壳：保留源节点位置，停掉背景/光效的持续绘制。
+                    var dormant by remember { mutableStateOf(false) }
+                    val covered = rootStack.lastOrNull() != RootRoute.Welcome
+                    LaunchedEffect(covered) {
+                        if (covered) {
+                            delay(700)
+                            dormant = true
+                        }
+                    }
                     TieTieTheme(monet = uiState.monet) {
                         WelcomeScreen(
                             dark = dark,
+                            dormant = dormant,
                             actionTransitionSource = Modifier.navTransitionSource(
                                 route = RootRoute.Home,
                                 cornerRadius = 35.dp,
-                                containerColor = welcomeDiscColor(dark),
+                                containerColor = if (!dark && isGlassSupported) Color.White else welcomeDiscColor(dark),
                                 shape = CircleShape,
                                 sourceKey = "welcome-enter",
                             ),
                             onEnter = {
                                 Logs.i(TAG, "welcome screen entered")
                                 welcomePrefs.edit().putBoolean("seen", true).apply()
-                                rootStack.add(RootRoute.Home)
+                                if (rootStack.lastOrNull() != RootRoute.Home) {
+                                    rootStack.add(RootRoute.Home)
+                                }
                             },
                         )
                     }
                 }
                 entry<RootRoute.Home> {
-                    // The expansion needs the welcome page as its source; drop it once the
-                    // transition has settled so system back exits instead of replaying intro.
-                    LaunchedEffect(Unit) {
-                        if (rootStack.size > 1) {
-                            delay(650)
-                            if (rootStack.size > 1 && rootStack.first() == RootRoute.Welcome) {
-                                rootStack.removeAt(0)
-                            }
-                        }
-                    }
                     TieTieApp(
                     state = uiState,
                 onOutboxTextChange = { text ->
