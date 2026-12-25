@@ -553,7 +553,6 @@ private fun TieTieMainScreen(
         OutboxMode.FILE -> state.outgoingFile != null && !state.outgoingFile.completed
     }
     val canSendMta = canSendLan
-    val canSendWeb = canSendLan
     val web = state.web
     val activePager = when (transferMode) {
         TransferMode.NFC -> nfcPagerState
@@ -731,7 +730,7 @@ private fun TieTieMainScreen(
                                 onAudioRoleChange(if (index == 1) AudioRole.RECEIVE else AudioRole.SEND)
                             }
 
-                            TransferMode.WEB -> if (!web.running) {
+                            TransferMode.WEB -> {
                                 if (index == 1) focusManager.clearFocus()
                                 scope.launch { webPagerState.animateScrollToPage(index) }
                                 webActions.onRoleChange(if (index == 1) LanRole.RECEIVE else LanRole.SEND)
@@ -809,7 +808,7 @@ private fun TieTieMainScreen(
                     TransferMode.WEB -> LanActionBar(
                         role = web.role,
                         running = web.running,
-                        enabled = web.running || web.role == LanRole.RECEIVE || canSendWeb,
+                        enabled = true,
                         style = glassStyle,
                         backdrop = contentBackdrop,
                         onToggle = webActions.onToggle,
@@ -962,7 +961,8 @@ private fun TieTieMainScreen(
 
                 TransferMode.WEB -> HorizontalPager(
                     state = webPagerState,
-                    userScrollEnabled = !web.running,
+                    // 网页服务与发送/接收视图无关，运行中也可以切到接收页查看刚收到的内容。
+                    userScrollEnabled = true,
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
                     if (page == 0) {
@@ -982,6 +982,9 @@ private fun TieTieMainScreen(
                             onClearOutgoingFile = onClearOutgoingFile,
                             onRestartOutgoingFile = onRestartOutgoingFile,
                             onCopyUrl = onCopyText,
+                            onOpenReceive = {
+                                scope.launch { webPagerState.animateScrollToPage(1) }
+                            },
                         )
                     } else {
                         WebReceivePage(

@@ -83,6 +83,7 @@ internal fun WebSendPage(
     onClearOutgoingFile: () -> Unit,
     onRestartOutgoingFile: () -> Unit,
     onCopyUrl: (String) -> Unit,
+    onOpenReceive: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
@@ -155,10 +156,24 @@ internal fun WebSendPage(
                 editable = !web.running,
             )
         }
+        if (state.history.isNotEmpty()) {
+            item(key = "recent") {
+                WebRecentCard(
+                    count = state.history.size,
+                    latest = state.history.first().let { entry ->
+                        when (entry.kind.key) {
+                            "text" -> "文字"
+                            else -> entry.fileName.ifEmpty { entry.kind.key }
+                        }
+                    },
+                    onClick = onOpenReceive,
+                )
+            }
+        }
         item(key = "hint") {
             WebHintCard(
-                title = "让别人用浏览器接收",
-                text = "点击下方按钮开启后，上面的地址会出现在同一 Wi-Fi 设备的浏览器里：对方可以下载这里选择的文字或文件，也能直接上传文件、发送文字给你，不需要安装 NekoShare。",
+                title = "浏览器接收",
+                text = "同一 Wi-Fi 打开上方地址，无需安装 App。",
             )
         }
     }
@@ -206,8 +221,8 @@ internal fun WebReceivePage(
         }
         item(key = "hint") {
             WebHintCard(
-                title = "用对方的浏览器传过来",
-                text = "开启后请对方连接同一 Wi-Fi，在浏览器地址栏输入上面的地址，选择文件或输入文字发送。收到的内容会保存在手机里并显示在下方「最近收到」。",
+                title = "浏览器发送",
+                text = "同一 Wi-Fi 打开上方地址，上传文件或文字。",
             )
         }
         item(key = "received-header") {
@@ -390,20 +405,15 @@ private fun WebAddressCard(web: WebUiState, onCopyUrl: (String) -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "让对方的手机或电脑连接同一个 Wi-Fi，用浏览器打开上面的地址即可，不需要安装 NekoShare，也不需要互联网。",
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onSurfaceSecondary,
-                )
             } else if (web.running) {
                 Text(
-                    text = "正在获取本机局域网地址…",
+                    text = "正在获取地址…",
                     style = MiuixTheme.textStyles.body2,
                     color = colors.onSurfaceSecondary,
                 )
             } else {
                 Text(
-                    text = "开启后，在手机或其他设备的浏览器打开本机地址（例如 http://192.168.1.20:8080）就能直接互传文件与文字。对方无需安装 App，但需要和这台手机在同一个 Wi-Fi 或热点下。",
+                    text = "开启后显示访问地址。",
                     style = MiuixTheme.textStyles.body2,
                     color = colors.onSurfaceSecondary,
                 )
@@ -504,11 +514,50 @@ private fun WebHintCard(title: String, text: String) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "提示：同一 Wi-Fi 下任何知道地址的人都能访问本页，请只在可信网络开启，用完后及时停止。",
+                text = "仅在可信 Wi-Fi 下开启。",
                 style = MiuixTheme.textStyles.footnote2,
                 color = colors.onSurfaceSecondary,
             )
         }
+    }
+}
+
+@Composable
+private fun WebRecentCard(count: Int, latest: String, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    GlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+        cornerRadius = 24.dp,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "最近收到 $count 项",
+                style = MiuixTheme.textStyles.subtitle,
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "查看",
+                style = MiuixTheme.textStyles.footnote1,
+                color = colors.primary,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = latest,
+            style = MiuixTheme.textStyles.footnote2,
+            color = colors.onSurfaceSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

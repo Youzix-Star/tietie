@@ -214,8 +214,7 @@
     font: inherit; font-size: 15px; line-height: 1.55; padding: 0;
   }
   .field textarea::placeholder { color: var(--on-surface-secondary); opacity: .8; }
-  .field-meta { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-top: 4px; font-size: 12px; color: var(--on-surface-secondary); }
-  .field-meta > span:first-child { flex: 1; min-width: 0; }
+  .field-meta { display: flex; align-items: flex-start; justify-content: flex-end; gap: 10px; margin-top: 4px; font-size: 12px; color: var(--on-surface-secondary); }
   .field-meta .limit { margin-left: auto; white-space: nowrap; flex: 0 0 auto; }
   .field-meta .limit.near { color: var(--error); font-weight: 500; }
   .actions-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
@@ -383,14 +382,14 @@
 <main>
   <div class="offline" id="offlineBar" hidden>
     <svg class="icon"><use href="#i-error"/></svg>
-    <span>与手机的连接已断开，确认手机仍在「网页互传」页面并保持开启。</span>
+    <span>连接已断开</span>
   </div>
 
   <section class="tab-panel" id="panelUpload" role="tabpanel" aria-labelledby="tabBtnUpload">
     <div class="card drop-card" id="dropZone" tabindex="0" role="button" aria-label="选择或拖入文件">
       <div class="drop-icon"><svg class="icon"><use href="#i-upload"/></svg></div>
       <h2>拖拽文件到这里</h2>
-      <p>也可以点击选择文件。文件只在当前本地网络内直接传到手机，不需要安装 App，也不需要互联网。</p>
+      <p>或点击选择文件，仅本地网络传输。</p>
       <button class="btn contained" id="pickBtn" type="button">
         <svg class="icon"><use href="#i-file"/></svg>选择文件
       </button>
@@ -419,7 +418,6 @@
       <div class="field">
         <textarea id="textInput" placeholder="输入要发送到手机的文字…" aria-label="要发送的文字"></textarea>
         <div class="field-meta">
-          <span>文字会出现在手机 NekoShare 的「最近收到」里</span>
           <span class="limit" id="textCount">0 / 16384 字节</span>
         </div>
       </div>
@@ -432,25 +430,21 @@
 
     <div class="note">
       <svg class="icon"><use href="#i-info"/></svg>
-      <span><strong>小提示：</strong>大文件请保持本页面在前台。同一 Wi-Fi 下的任何设备都能打开本页，传到陌生人的手机前记得先停止手机端服务。</span>
+      <span>仅在可信 Wi-Fi 下使用。</span>
     </div>
   </section>
 
   <section class="tab-panel" id="panelDownload" role="tabpanel" aria-labelledby="tabBtnDownload" hidden>
     <div class="card empty-card" id="sharedEmpty">
       <div class="empty-icon"><svg class="icon"><use href="#i-inbox"/></svg></div>
-      <h3>手机上还没有分享内容</h3>
-      <p>在手机 NekoShare 的「网页 · 发送」里选择文字或文件并点击发送，内容就会出现在这里，供本页面下载或复制。</p>
+      <h3>手机还没有分享内容</h3>
+      <p>在手机「网页 · 发送」选择内容并开启。</p>
     </div>
     <div id="sharedContent" hidden></div>
-    <div class="note">
-      <svg class="icon"><use href="#i-info"/></svg>
-      <span><strong>自动刷新：</strong>本页面每 2 秒向手机同步一次，手机端更换分享内容后这里会自动更新。</span>
-    </div>
   </section>
 </main>
 
-<footer>NekoShare 网页互传 · 仅在本地网络内传输，不经过互联网</footer>
+<footer>NekoShare 网页互传</footer>
 <div class="snackbar" id="snackbar" role="status" aria-live="polite"><span id="snackText"></span><button id="snackAction" type="button" hidden></button></div>
 
 <script>

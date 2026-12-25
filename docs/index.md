@@ -32,7 +32,7 @@ features:
     linkText: 了解声波传输
   - icon: 🌐
     title: 网页互传（HTTP Server）
-    details: 手机本地启动 HTTP 服务，同一 Wi-Fi 下对方用浏览器打开 Material Design 2 离线网页即可上传下载文件与文字，无需安装 App。
+    details: 手机本地 HTTP 服务，同一 Wi-Fi 下用浏览器打开即可互传文件与文字，无需安装 App。
     link: /guide/web
     linkText: 了解网页互传
   - icon: 🔳

@@ -121,7 +121,13 @@ class WebTransferManager(
 
     fun setRole(role: LanRole) {
         synchronized(lock) {
-            if (state.running || state.role == role) return
+            if (state.role == role) return
+            // 服务运行中也可切换发送/接收视图：两者共用同一个 HTTP 服务，不打断传输。
+            if (state.running) {
+                state = state.copy(role = role)
+                emit(state)
+                return
+            }
             resetTransferLocked()
             state = state.copy(
                 role = role,
@@ -185,18 +191,15 @@ class WebTransferManager(
             stopRuntime("已停止网页服务", StatusTone.NEUTRAL)
             return
         }
-        val role = synchronized(lock) { state.role }
-        var prepared: WebShareSource? = null
-        if (role == LanRole.SEND) {
-            try {
-                prepared = prepareSharedSource()
-            } catch (e: WebPrepException) {
-                synchronized(lock) {
-                    state = state.copy(statusText = e.message ?: "准备分享内容失败", statusTone = StatusTone.DANGER)
-                    emit(state)
-                }
-                return
+        // 发送/接收只是两个视图，开服务时总是把当前出件内容挂上去（没有就只开服务）。
+        val prepared: WebShareSource? = try {
+            prepareSharedSource()
+        } catch (e: WebPrepException) {
+            synchronized(lock) {
+                state = state.copy(statusText = e.message ?: "准备分享内容失败", statusTone = StatusTone.DANGER)
+                emit(state)
             }
+            return
         }
         val gen: Int
         synchronized(lock) {
@@ -207,7 +210,7 @@ class WebTransferManager(
             resetTransferLocked()
             state = state.copy(
                 running = true,
-                statusText = "正在开启网页服务…",
+                statusText = "正在开启…",
                 statusTone = StatusTone.ACCENT,
                 urls = emptyList(),
                 port = 0,
@@ -229,10 +232,10 @@ class WebTransferManager(
         executor.execute { startServer(gen) }
     }
 
-    private fun prepareSharedSource(): WebShareSource {
+    private fun prepareSharedSource(): WebShareSource? {
         val mode = store.getOutboxMode()
         if (mode == OutboxMode.FILE) {
-            val file = store.getOutgoingFile() ?: throw WebPrepException("先选择要分享的文件")
+            val file = store.getOutgoingFile() ?: return null
             if (file.completed) throw WebPrepException("这个文件已发送完成，请重新选择")
             if (file.totalSize <= 0L) throw WebPrepException("文件为空")
             val mime = runCatching { context.contentResolver.getType(Uri.parse(file.uri)) }
@@ -251,7 +254,7 @@ class WebTransferManager(
             )
         }
         val text = store.getOutbox()
-        if (text.isEmpty()) throw WebPrepException("先输入要分享的文字")
+        if (text.isEmpty()) return null
         val bytes = text.toByteArray(Charsets.UTF_8)
         return WebShareSource(
             id = UUID.randomUUID().toString(),
@@ -291,7 +294,7 @@ class WebTransferManager(
                         sharedSource = null
                         state = state.copy(
                             running = false,
-                            statusText = "未连接局域网，请先连接 Wi-Fi 或打开热点",
+                            statusText = "未连接局域网",
                             statusTone = StatusTone.DANGER,
                             urls = emptyList(),
                             port = 0,
@@ -307,13 +310,10 @@ class WebTransferManager(
                     server = instance
                     serverActive = true
                     val item = sharedSource
-                    val status = when (state.role) {
-                        LanRole.SEND -> if (item != null) {
-                            "网页服务已开启，分享「${if (item.isText) "文字" else item.name}」"
-                        } else {
-                            "网页服务已开启"
-                        }
-                        LanRole.RECEIVE -> "网页服务已开启，等待浏览器连接…"
+                    val status = if (item != null) {
+                        "已开启 · 分享「${if (item.isText) "文字" else item.name}」"
+                    } else {
+                        "已开启，等待浏览器"
                     }
                     state = state.copy(
                         statusText = status,
@@ -341,7 +341,7 @@ class WebTransferManager(
                     sharedSource = null
                     state = state.copy(
                         running = false,
-                        statusText = "网页服务启动失败",
+                        statusText = "启动失败",
                         statusTone = StatusTone.DANGER,
                         urls = emptyList(),
                         port = 0,
