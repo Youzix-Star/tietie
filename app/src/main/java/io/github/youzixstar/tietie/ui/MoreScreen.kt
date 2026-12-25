@@ -43,6 +43,7 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.material.GlassStyle
+import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -77,6 +78,15 @@ internal fun MoreScreen(
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
         }
     }
+    // 每个列表项作为 Miuix 组件展开转场的来源，绑定到对应的独立模式页。
+    fun expansionSource(mode: TransferMode): Modifier = Modifier
+        .fillMaxWidth()
+        .navTransitionSource(
+            route = TieTieRoute.Mode(mode.name),
+            cornerRadius = 0.dp,
+            containerColor = colors.surfaceContainer,
+            sourceKey = "more-mode-${mode.name}",
+        )
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
@@ -147,18 +157,21 @@ internal fun MoreScreen(
                                 title = "声波传输",
                                 summary = "4-FSK 声波",
                                 current = currentMode == TransferMode.AUDIO,
+                                sourceModifier = expansionSource(TransferMode.AUDIO),
                                 onClick = { onSelectMode(TransferMode.AUDIO) },
                             )
                             ModeEntry(
                                 title = "动态二维码",
                                 summary = "屏幕对相机",
                                 current = currentMode == TransferMode.QR,
+                                sourceModifier = expansionSource(TransferMode.QR),
                                 onClick = { onSelectMode(TransferMode.QR) },
                             )
                             ModeEntry(
                                 title = "互传联盟",
                                 summary = "MTA / CatShare v1",
                                 current = currentMode == TransferMode.MTA,
+                                sourceModifier = expansionSource(TransferMode.MTA),
                                 onClick = { onSelectMode(TransferMode.MTA) },
                             )
                         }
@@ -264,10 +277,12 @@ private fun ModeEntry(
     title: String,
     summary: String,
     current: Boolean,
+    sourceModifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     BasicComponent(
+        modifier = sourceModifier,
         title = title,
         summary = summary,
         onClick = onClick,
