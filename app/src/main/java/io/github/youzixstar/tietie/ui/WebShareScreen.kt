@@ -53,7 +53,6 @@ import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Computer
-import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
 import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -83,7 +82,6 @@ internal fun WebSendPage(
     onClearOutgoingFile: () -> Unit,
     onRestartOutgoingFile: () -> Unit,
     onCopyUrl: (String) -> Unit,
-    onOpenReceive: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
@@ -156,26 +154,6 @@ internal fun WebSendPage(
                 editable = !web.running,
             )
         }
-        if (state.history.isNotEmpty()) {
-            item(key = "recent") {
-                WebRecentCard(
-                    count = state.history.size,
-                    latest = state.history.first().let { entry ->
-                        when (entry.kind.key) {
-                            "text" -> "文字"
-                            else -> entry.fileName.ifEmpty { entry.kind.key }
-                        }
-                    },
-                    onClick = onOpenReceive,
-                )
-            }
-        }
-        item(key = "hint") {
-            WebHintCard(
-                title = "浏览器接收",
-                text = "同一 Wi-Fi 打开上方地址，无需安装 App。",
-            )
-        }
     }
 }
 
@@ -218,12 +196,6 @@ internal fun WebReceivePage(
             item(key = "metrics") {
                 WebMetricsCard(web)
             }
-        }
-        item(key = "hint") {
-            WebHintCard(
-                title = "浏览器发送",
-                text = "同一 Wi-Fi 打开上方地址，上传文件或文字。",
-            )
         }
         item(key = "received-header") {
             SectionHeader(
@@ -480,84 +452,6 @@ private fun WebMetricsCard(web: WebUiState) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun WebHintCard(title: String, text: String) {
-    val colors = MiuixTheme.colorScheme
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 24.dp,
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = MiuixIcons.Symbol.UploadCloud.toImageVector(),
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp),
-                    tint = colors.primary,
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = title,
-                    style = MiuixTheme.textStyles.subtitle,
-                    color = colors.onSurface,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = text,
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onSurfaceSecondary,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "仅在可信 Wi-Fi 下开启。",
-                style = MiuixTheme.textStyles.footnote2,
-                color = colors.onSurfaceSecondary,
-            )
-        }
-    }
-}
-
-@Composable
-private fun WebRecentCard(count: Int, latest: String, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
-    GlassCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .clickable {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            },
-        cornerRadius = 24.dp,
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "最近收到 $count 项",
-                style = MiuixTheme.textStyles.subtitle,
-                color = colors.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "查看",
-                style = MiuixTheme.textStyles.footnote1,
-                color = colors.primary,
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = latest,
-            style = MiuixTheme.textStyles.footnote2,
-            color = colors.onSurfaceSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

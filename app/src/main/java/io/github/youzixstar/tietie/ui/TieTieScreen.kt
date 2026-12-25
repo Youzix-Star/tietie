@@ -72,8 +72,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.DropdownEntry
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.NavigationBar
@@ -93,16 +91,10 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
 import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
-import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
-import top.yukonga.miuix.kmp.glass.glassPopupAnchor
-import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
-import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Computer
@@ -140,7 +132,6 @@ import io.github.youzixstar.tietie.formatTime
 import io.github.youzixstar.tietie.protocol.IncomingFile
 import io.github.youzixstar.tietie.protocol.Protocol
 import io.github.youzixstar.tietie.protocol.Utf8
-import io.github.youzixstar.tietie.qrxfer.QrSettings
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
@@ -164,6 +155,9 @@ private sealed interface TieTieRoute : NavKey {
 
     @Serializable
     data object Logs : TieTieRoute
+
+    @Serializable
+    data object More : TieTieRoute
 }
 
 @Composable
@@ -217,9 +211,6 @@ fun TieTieApp(
             )
         }
 
-        val menuAnchor = rememberGlassPopupAnchor()
-        var showSettingsMenu by remember { mutableStateOf(false) }
-        var showCustomChunkDialog by remember { mutableStateOf(false) }
         var transferMode by remember { mutableStateOf(TransferMode.NFC) }
 
         // 根 Scaffold 只负责承载对话框（GlassDialog 会提升到根宿主），
@@ -274,8 +265,14 @@ fun TieTieApp(
                         qrActions = qrActions,
                         lanActions = lanActions,
                         mtaActions = mtaActions,
-                        menuAnchor = menuAnchor,
-                        onToggleSettingsMenu = { showSettingsMenu = !showSettingsMenu },
+                        onOpenMore = {
+                            if (state.audio.running) onAudioToggle()
+                            if (state.web.running) webActions.onToggle()
+                            if (state.qr.running) qrActions.onToggle()
+                            if (state.lan.running) lanActions.onToggle()
+                            if (state.mta.running) mtaActions.onToggle()
+                            backStack.add(TieTieRoute.More)
+                        },
                     )
                 }
                 entry<TieTieRoute.About> {
@@ -304,127 +301,33 @@ fun TieTieApp(
                         onClose = { backStack.removeLastOrNull() },
                     )
                 }
+                entry<TieTieRoute.More> {
+                    MoreScreen(
+                        state = state,
+                        currentMode = transferMode,
+                        isDark = isDark,
+                        glassStyle = glassStyle,
+                        pageBackdrop = pageBackdrop,
+                        onBack = { backStack.removeLastOrNull() },
+                        onSelectMode = { target ->
+                            if (state.audio.running && target != TransferMode.AUDIO) onAudioToggle()
+                            if (state.web.running && target != TransferMode.WEB) webActions.onToggle()
+                            if (state.qr.running && target != TransferMode.QR) qrActions.onToggle()
+                            if (state.lan.running && target != TransferMode.LAN) lanActions.onToggle()
+                            if (state.mta.running && target != TransferMode.MTA) mtaActions.onToggle()
+                            transferMode = target
+                            backStack.removeLastOrNull()
+                        },
+                        onChunkKbChange = onChunkKbChange,
+                        onQrFrameBytesChange = qrActions.onFrameBytesChange,
+                        onQrFpsChange = qrActions.onFpsChange,
+                        onMonetChange = onMonetChange,
+                        onAutoUpdateChange = onAutoUpdateChange,
+                        onOpenAbout = { backStack.add(TieTieRoute.About) },
+                    )
+                }
             }
 
-            val monetSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            val chunkPresets = listOf(4, 8, 16, 32, 48, 63)
-            val isPreset = state.chunkKb in chunkPresets
-            GlassIconDropdownMenu(
-                show = showSettingsMenu,
-                onDismissRequest = { showSettingsMenu = false },
-                anchor = menuAnchor,
-                anchorContent = {
-                    Icon(
-                        imageVector = MiuixIcons.Symbol.More.toImageVector(),
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = colors.onSurface,
-                    )
-                },
-                entries = buildList {
-                    val pageItems = buildList {
-                        if (transferMode == TransferMode.NFC) {
-                            add(
-                                DropdownItem(
-                                    text = "单次传输大小",
-                                    summary = "${state.chunkKb} KB / 次",
-                                    children = chunkPresets.map { kb ->
-                                        DropdownItem(
-                                            text = "$kb KB",
-                                            selected = state.chunkKb == kb,
-                                            onClick = { onChunkKbChange(kb) },
-                                        )
-                                    } + listOf(
-                                        DropdownItem(
-                                            text = "自定义…",
-                                            selected = !isPreset,
-                                            onClick = { showCustomChunkDialog = true },
-                                        ),
-                                    ),
-                                ),
-                            )
-                        }
-                        if (transferMode == TransferMode.QR && state.qr.role == QrRole.SEND) {
-                            val qr = state.qr
-                            val qrEditable = !qr.running
-                            add(
-                                DropdownItem(
-                                    text = "每帧字节",
-                                    summary = "${qr.frameBytes} B",
-                                    enabled = qrEditable,
-                                    children = QrSettings.FRAME_BYTES_OPTIONS.map { bytes ->
-                                        DropdownItem(
-                                            text = "$bytes B",
-                                            selected = qr.frameBytes == bytes,
-                                            enabled = qrEditable,
-                                            onClick = { qrActions.onFrameBytesChange(bytes) },
-                                        )
-                                    },
-                                ),
-                            )
-                            add(
-                                DropdownItem(
-                                    text = "帧率",
-                                    summary = "${qr.fps} fps",
-                                    enabled = qrEditable,
-                                    children = QrSettings.FPS_OPTIONS.map { fps ->
-                                        DropdownItem(
-                                            text = "$fps fps",
-                                            selected = qr.fps == fps,
-                                            enabled = qrEditable,
-                                            onClick = { qrActions.onFpsChange(fps) },
-                                        )
-                                    },
-                                ),
-                            )
-                        }
-                    }
-                    if (pageItems.isNotEmpty()) add(DropdownEntry(items = pageItems))
-                    add(
-                        DropdownEntry(
-                            items = listOf(
-                                DropdownItem(
-                                    text = "Monet 颜色",
-                                    summary = if (monetSupported) "跟随系统壁纸取色" else "需要 Android 12",
-                                    enabled = monetSupported,
-                                    selected = monetSupported && state.monet,
-                                    onClick = if (monetSupported) {
-                                        { onMonetChange(!state.monet) }
-                                    } else {
-                                        null
-                                    },
-                                ),
-                                DropdownItem(
-                                    text = "自动检查更新",
-                                    selected = state.autoUpdate,
-                                    onClick = { onAutoUpdateChange(!state.autoUpdate) },
-                                ),
-                                DropdownItem(
-                                    text = "关于",
-                                    summary = "v${BuildConfig.VERSION_NAME}",
-                                    onClick = {
-                                        showSettingsMenu = false
-                                        backStack.add(TieTieRoute.About)
-                                    },
-                                ),
-                            ),
-                        ),
-                    )
-                },
-                backdrop = pageBackdrop,
-            )
-
-            if (showCustomChunkDialog) {
-                CustomChunkDialog(
-                    currentKb = state.chunkKb,
-                    backdrop = pageBackdrop,
-                    onDismiss = { showCustomChunkDialog = false },
-                    onConfirm = { kb ->
-                        showCustomChunkDialog = false
-                        onChunkKbChange(kb)
-                    },
-                )
-            }
           }
         }
 
@@ -438,7 +341,7 @@ fun TieTieApp(
     }
 }
 
-private enum class TransferMode { NFC, AUDIO, WEB, QR, LAN, MTA }
+internal enum class TransferMode { NFC, AUDIO, WEB, QR, LAN, MTA }
 
 private val NfcNavIcon: ImageVector by lazy {
     ImageVector.Builder(
@@ -486,8 +389,7 @@ private fun TieTieMainScreen(
     qrActions: QrActions,
     lanActions: LanActions,
     mtaActions: LanActions,
-    menuAnchor: GlassPopupAnchor,
-    onToggleSettingsMenu: () -> Unit,
+    onOpenMore: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val contentBackdrop = rememberTieTieBackdrop()
@@ -688,28 +590,6 @@ private fun TieTieMainScreen(
                 backdrop = contentBackdrop,
                 scrollBehavior = scrollBehavior,
                 style = glassStyle,
-                actions = {
-                    GlassIconButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleSettingsMenu()
-                        },
-                        modifier = Modifier.glassPopupAnchor(
-                            anchor = menuAnchor,
-                            cornerRadius = GlassTopAppBarDefaults.ButtonSize / 2,
-                            floating = true,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.More.toImageVector(),
-                            contentDescription = "更多",
-                            modifier = Modifier
-                                .size(24.dp)
-                                .glassPopupAnchorContent(menuAnchor),
-                            tint = colors.onSurface,
-                        )
-                    }
-                },
                 bottomContent = {
                     val tabs = when (transferMode) {
                         TransferMode.NFC -> listOf("文字", "文件")
@@ -858,6 +738,10 @@ private fun TieTieMainScreen(
                             onTransferModeChange(target)
                         }
                     },
+                    onOpenMore = {
+                        focusManager.clearFocus()
+                        onOpenMore()
+                    },
                 )
             }
         },
@@ -982,9 +866,6 @@ private fun TieTieMainScreen(
                             onClearOutgoingFile = onClearOutgoingFile,
                             onRestartOutgoingFile = onRestartOutgoingFile,
                             onCopyUrl = onCopyText,
-                            onOpenReceive = {
-                                scope.launch { webPagerState.animateScrollToPage(1) }
-                            },
                         )
                     } else {
                         WebReceivePage(
@@ -1119,33 +1000,32 @@ private fun TieTieMainScreen(
 }
 
 @Composable
-private fun TransferModeBar(
+internal fun TransferModeBar(
     mode: TransferMode,
     backdrop: Backdrop?,
     style: GlassStyle,
+    moreSelected: Boolean = false,
     onSelect: (TransferMode) -> Unit,
+    onOpenMore: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val selected = when (mode) {
-        TransferMode.NFC -> 0
-        TransferMode.AUDIO -> 1
-        TransferMode.WEB -> 2
-        TransferMode.QR -> 3
-        TransferMode.LAN -> 4
-        TransferMode.MTA -> 5
+    val selected = if (moreSelected) {
+        3
+    } else {
+        when (mode) {
+            TransferMode.NFC -> 0
+            TransferMode.WEB -> 1
+            TransferMode.LAN -> 2
+            else -> 3
+        }
     }
     val onSelectIndex: (Int) -> Unit = { index ->
-        val target = when (index) {
-            1 -> TransferMode.AUDIO
-            2 -> TransferMode.WEB
-            3 -> TransferMode.QR
-            4 -> TransferMode.LAN
-            5 -> TransferMode.MTA
-            else -> TransferMode.NFC
-        }
-        if (target != mode) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onSelect(target)
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        when (index) {
+            0 -> if (moreSelected || mode != TransferMode.NFC) onSelect(TransferMode.NFC)
+            1 -> if (moreSelected || mode != TransferMode.WEB) onSelect(TransferMode.WEB)
+            2 -> if (moreSelected || mode != TransferMode.LAN) onSelect(TransferMode.LAN)
+            else -> if (!moreSelected) onOpenMore()
         }
     }
     if (backdrop != null) {
@@ -1157,29 +1037,19 @@ private fun TransferModeBar(
                     contentDescription = "NFC 传输",
                 ),
                 GlassNavigationItem(
-                    icon = MiuixIcons.Symbol.SoundWave.toImageVector(),
-                    label = "音频",
-                    contentDescription = "音频传输",
-                ),
-                GlassNavigationItem(
                     icon = MiuixIcons.Symbol.Computer.toImageVector(),
                     label = "网页",
                     contentDescription = "网页互传",
                 ),
                 GlassNavigationItem(
-                    icon = MiuixIcons.Symbol.Scan.toImageVector(),
-                    label = "二维码",
-                    contentDescription = "动态二维码传输",
-                ),
-                GlassNavigationItem(
                     icon = MiuixIcons.Symbol.Wlan.toImageVector(),
-                    label = "局域网",
+                    label = "互联网",
                     contentDescription = "局域网传输",
                 ),
                 GlassNavigationItem(
-                    icon = MiuixIcons.Symbol.Share.toImageVector(),
-                    label = "互传",
-                    contentDescription = "互传联盟",
+                    icon = MiuixIcons.Symbol.More.toImageVector(),
+                    label = "更多",
+                    contentDescription = "更多传输方式与设置",
                 ),
             ),
             selectedIndex = selected,
@@ -1201,39 +1071,27 @@ private fun TransferModeBar(
             NavigationBarItem(
                 selected = selected == 1,
                 onClick = { onSelectIndex(1) },
-                icon = MiuixIcons.Symbol.SoundWave.toImageVector(),
-                label = "音频",
-            )
-            NavigationBarItem(
-                selected = selected == 2,
-                onClick = { onSelectIndex(2) },
                 icon = MiuixIcons.Symbol.Computer.toImageVector(),
                 label = "网页",
             )
             NavigationBarItem(
+                selected = selected == 2,
+                onClick = { onSelectIndex(2) },
+                icon = MiuixIcons.Symbol.Wlan.toImageVector(),
+                label = "互联网",
+            )
+            NavigationBarItem(
                 selected = selected == 3,
                 onClick = { onSelectIndex(3) },
-                icon = MiuixIcons.Symbol.Scan.toImageVector(),
-                label = "二维码",
-            )
-            NavigationBarItem(
-                selected = selected == 4,
-                onClick = { onSelectIndex(4) },
-                icon = MiuixIcons.Symbol.Wlan.toImageVector(),
-                label = "局域网",
-            )
-            NavigationBarItem(
-                selected = selected == 5,
-                onClick = { onSelectIndex(5) },
-                icon = MiuixIcons.Symbol.Share.toImageVector(),
-                label = "互传",
+                icon = MiuixIcons.Symbol.More.toImageVector(),
+                label = "更多",
             )
         }
     }
 }
 
 @Composable
-private fun CustomChunkDialog(
+internal fun CustomChunkDialog(
     currentKb: Int,
     backdrop: Backdrop?,
     onDismiss: () -> Unit,
@@ -1396,7 +1254,7 @@ private fun TiePage(
 }
 
 @Composable
-private fun TieTieBackground(isDark: Boolean) {
+internal fun TieTieBackground(isDark: Boolean) {
     Box(
         modifier = Modifier
             .fillMaxSize()
