@@ -46,7 +46,7 @@ export default defineConfig({
             { text: '动态二维码', link: '/guide/qr' },
             { text: '局域网（LocalSend）', link: '/guide/lan' },
             { text: '互传联盟（MTA）', link: '/guide/mta' },
-            { text: '光通信（手电筒）', link: '/guide/light' },
+            { text: '光通信（实验性）', link: '/guide/light' },
           ],
         },
         {

@@ -89,7 +89,7 @@ internal fun LightSendPage(
                 insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Text(
-                    text = "光通信很慢：用闪光灯一闪一闪发送，只适合传短文字。把发送端手电筒对准接收端的光敏传感器，并尽量遮住环境光。",
+                    text = "实验性功能：部分手机的光敏传感器采样间隔较大，可能无法稳定接收。光通信很慢，用闪光灯一闪一闪发送，只适合传短文字；把发送端手电筒对准接收端的光敏传感器，并尽量遮住环境光。",
                     style = MiuixTheme.textStyles.body2,
                     color = colors.onSurfaceSecondary,
                 )
@@ -225,7 +225,7 @@ private fun LightStatusCard(light: LightUiState) {
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = "光通信",
+                    text = "光通信（实验性）",
                     style = MiuixTheme.textStyles.subtitle,
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),

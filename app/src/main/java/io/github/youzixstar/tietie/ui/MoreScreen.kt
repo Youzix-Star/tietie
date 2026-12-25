@@ -48,7 +48,7 @@ private val moreModes = listOf(
     MoreMode("声波传输", "4-FSK 声波", MiuixIcons.Symbol.SoundWave.toImageVector(), TransferMode.AUDIO),
     MoreMode("动态二维码", "屏幕对相机", MiuixIcons.Symbol.Scan.toImageVector(), TransferMode.QR),
     MoreMode("互传联盟", "MTA / CatShare v1", MiuixIcons.Symbol.Share.toImageVector(), TransferMode.MTA),
-    MoreMode("光通信", "手电筒 / 光敏传感器", MiuixIcons.Symbol.Flashlight.toImageVector(), TransferMode.LIGHT),
+    MoreMode("光通信", "实验性 · 手电筒 / 光敏传感器", MiuixIcons.Symbol.Flashlight.toImageVector(), TransferMode.LIGHT),
 )
 
 /**

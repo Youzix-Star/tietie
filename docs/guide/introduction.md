@@ -21,7 +21,7 @@ NekoShare（早期叫 TieTie / 贴贴）是一台 Android 手机上的文件传�
 | [动态二维码](/guide/qr) | 屏幕 → 相机 | 文字、中小文件 | NekoShare，或兼容光传输线格式 v3 的接收端 |
 | [局域网](/guide/lan) | Wi-Fi 局域网 + LocalSend v2.2 | 同一 Wi-Fi 下的大文件与文字 | NekoShare 或官方 LocalSend |
 | [互传联盟](/guide/mta) | BLE + Wi-Fi Direct + TLS | 与系统「互传」互通的文字与文件 | 支持互传联盟的手机系统「互传」（实验性） |
-| [光通信](/guide/light) | 手电筒 → 光敏传感器 | 最多 128 字节的短文字（极慢） | NekoShare，且接收端要有光敏传感器 |
+| [光通信（实验性）](/guide/light) | 手电筒 → 光敏传感器 | 最多 128 字节的短文字（极慢） | NekoShare，且接收端要有光敏传感器 |
 
 > [!NOTE]
 > 各模式的能力与限制不同：声波和二维码受「播放 / 拍摄时长」限制，NFC 受每次贴贴的 payload 上限限制，局域网与互传联盟走 Wi-Fi 带宽。拿不准就先去对应页面看适用场景。

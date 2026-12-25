@@ -790,7 +790,7 @@ private fun TieTieMainScreen(
                     TransferMode.QR -> "二维码"
                     TransferMode.LAN -> "局域网"
                     TransferMode.MTA -> "互传联盟"
-                    TransferMode.LIGHT -> "光通信"
+                    TransferMode.LIGHT -> "光通信（实验性）"
                     TransferMode.MORE -> "更多"
                 },
                 isContentScrolled = canScrollBackward,
