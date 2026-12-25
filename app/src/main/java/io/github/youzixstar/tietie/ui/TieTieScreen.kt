@@ -149,7 +149,6 @@ import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.NavKey
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
-import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 
 @Serializable
@@ -205,7 +204,7 @@ fun TieTieApp(
                 updateInfo = UpdateChecker.check()
             }
         }
-        val cornerRadius = rememberNavSystemCornerRadius()
+        val cornerRadius = rememberTieTieCornerRadius()
         val navEffects = remember(colors.surface, cornerRadius) {
             NavDisplayEffects(
                 enableCornerClip = true,

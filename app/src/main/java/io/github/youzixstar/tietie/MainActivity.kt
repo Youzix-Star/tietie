@@ -57,6 +57,7 @@ import io.github.youzixstar.tietie.protocol.ProtocolException
 import io.github.youzixstar.tietie.ui.TieTieApp
 import io.github.youzixstar.tietie.ui.TieTieTheme
 import io.github.youzixstar.tietie.ui.isGlassSupported
+import io.github.youzixstar.tietie.ui.rememberTieTieCornerRadius
 import io.github.youzixstar.tietie.ui.welcome.WelcomeScreen
 import io.github.youzixstar.tietie.ui.welcome.welcomeDiscColor
 import java.io.File
@@ -69,7 +70,6 @@ import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.NavKey
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
-import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
 
@@ -292,45 +292,45 @@ class MainActivity : ComponentActivity() {
 
         val welcomePrefs = getSharedPreferences("tietie_welcome", Context.MODE_PRIVATE)
         setContent {
-            val dark = isSystemInDarkTheme()
-            val homeBackground = if (dark) Color(0xFF0D0D0F) else Color.White
-            val welcomeSeen = remember { welcomePrefs.getBoolean("seen", false) }
-            val rootStack = rememberNavBackStack<RootRoute>(
-                if (welcomeSeen) RootRoute.Home else RootRoute.Welcome,
-            )
-            val expansion = remember(homeBackground) {
-                NavTransitions.expansion(containerColor = homeBackground, cornerRadius = 35.dp)
-            }
-            val systemCornerRadius = rememberNavSystemCornerRadius()
-            val navEffects = remember(homeBackground, systemCornerRadius) {
-                NavDisplayEffects(
-                    enableCornerClip = true,
-                    cornerClipRadius = systemCornerRadius,
-                    cornerClipMode = NavCornerClipMode.Leading,
-                    dimAmount = 0.5f,
-                    backdropColor = homeBackground,
-                    blockInputDuringTransition = true,
+            TieTieTheme(monet = uiState.monet) {
+                val dark = isSystemInDarkTheme()
+                val homeBackground = if (dark) Color(0xFF0D0D0F) else Color.White
+                val cornerClipRadius = rememberTieTieCornerRadius()
+                val welcomeSeen = remember { welcomePrefs.getBoolean("seen", false) }
+                val rootStack = rememberNavBackStack<RootRoute>(
+                    if (welcomeSeen) RootRoute.Home else RootRoute.Welcome,
                 )
-            }
-            // 开场页始终留在栈底作为展开源；返回键直接退出，不再出栈回放开场页。
-            NavDisplay(
-                backStack = rootStack,
-                modifier = Modifier.fillMaxSize(),
-                onBack = { finish() },
-                transition = expansion,
-                effects = navEffects,
-            ) {
-                entry<RootRoute.Welcome> {
-                    // 展开结束后把开场页收成空壳：保留源节点位置，停掉背景/光效的持续绘制。
-                    var dormant by remember { mutableStateOf(false) }
-                    val covered = rootStack.lastOrNull() != RootRoute.Welcome
-                    LaunchedEffect(covered) {
-                        if (covered) {
-                            delay(700)
-                            dormant = true
+                val expansion = remember(homeBackground) {
+                    NavTransitions.expansion(containerColor = homeBackground, cornerRadius = 35.dp)
+                }
+                val navEffects = remember(homeBackground, cornerClipRadius) {
+                    NavDisplayEffects(
+                        enableCornerClip = true,
+                        cornerClipRadius = cornerClipRadius,
+                        cornerClipMode = NavCornerClipMode.Leading,
+                        dimAmount = 0.5f,
+                        backdropColor = homeBackground,
+                        blockInputDuringTransition = true,
+                    )
+                }
+                // 开场页始终留在栈底作为展开源；返回键直接退出，不再出栈回放开场页。
+                NavDisplay(
+                    backStack = rootStack,
+                    modifier = Modifier.fillMaxSize(),
+                    onBack = { finish() },
+                    transition = expansion,
+                    effects = navEffects,
+                ) {
+                    entry<RootRoute.Welcome> {
+                        // 展开结束后把开场页收成空壳：保留源节点位置，停掉背景/光效的持续绘制。
+                        var dormant by remember { mutableStateOf(false) }
+                        val covered = rootStack.lastOrNull() != RootRoute.Welcome
+                        LaunchedEffect(covered) {
+                            if (covered) {
+                                delay(700)
+                                dormant = true
+                            }
                         }
-                    }
-                    TieTieTheme(monet = uiState.monet) {
                         WelcomeScreen(
                             dark = dark,
                             dormant = dormant,
@@ -350,53 +350,53 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
-                }
-                entry<RootRoute.Home> {
-                    TieTieApp(
-                    state = uiState,
-                onOutboxTextChange = { text ->
-                    store.setOutbox(text)
-                    uiState = uiState.copy(outboxText = text)
-                },
-                onModeSelected = { mode -> store.setOutboxMode(mode) },
-                onTapAction = { onTapPressed() },
-                onPickFile = { openDocument.launch(arrayOf("*/*")) },
-                onClearOutgoingFile = { store.clearOutgoingFile() },
-                onRestartOutgoingFile = { store.restartOutgoingFile() },
-                onClearHistory = {
-                    Logs.i(TAG, "user action: clear history")
-                    store.clearHistory()
-                    setStatus("记录已清空", StatusTone.NEUTRAL)
-                    refreshFromStore()
-                },
-                onOpenFile = { entry -> openReceivedFile(entry) },
-                onShareFile = { entry -> shareReceivedFile(entry) },
-                onCopyText = { text -> copyText(text) },
-                onOpenNfcSettings = { openNfcSettings() },
-                onShowNfcHelp = {
-                    postUi { uiState = uiState.copy(showNfcHelp = true) }
-                },
-                onDismissNfcHelp = {
-                    postUi { uiState = uiState.copy(showNfcHelp = false) }
-                },
-                onChunkKbChange = { kb ->
-                    store.setChunkKb(kb)
-                    refreshFromStore()
-                },
-                onAutoUpdateChange = { enabled ->
-                    store.setAutoUpdateEnabled(enabled)
-                    refreshFromStore()
-                },
-                onMonetChange = { enabled ->
-                    store.setMonetEnabled(enabled)
-                    refreshFromStore()
-                },
-                onAudioRoleChange = { role -> audioManager.setRole(role) },
-                onAudioToggle = { onAudioToggle() },
-                imageFaxActions = imageFaxActions,
-                qrActions = qrActions,
-                lanActions = lanActions,
-            )
+                    entry<RootRoute.Home> {
+                        TieTieApp(
+                            state = uiState,
+                            onOutboxTextChange = { text ->
+                                store.setOutbox(text)
+                                uiState = uiState.copy(outboxText = text)
+                            },
+                            onModeSelected = { mode -> store.setOutboxMode(mode) },
+                            onTapAction = { onTapPressed() },
+                            onPickFile = { openDocument.launch(arrayOf("*/*")) },
+                            onClearOutgoingFile = { store.clearOutgoingFile() },
+                            onRestartOutgoingFile = { store.restartOutgoingFile() },
+                            onClearHistory = {
+                                Logs.i(TAG, "user action: clear history")
+                                store.clearHistory()
+                                setStatus("记录已清空", StatusTone.NEUTRAL)
+                                refreshFromStore()
+                            },
+                            onOpenFile = { entry -> openReceivedFile(entry) },
+                            onShareFile = { entry -> shareReceivedFile(entry) },
+                            onCopyText = { text -> copyText(text) },
+                            onOpenNfcSettings = { openNfcSettings() },
+                            onShowNfcHelp = {
+                                postUi { uiState = uiState.copy(showNfcHelp = true) }
+                            },
+                            onDismissNfcHelp = {
+                                postUi { uiState = uiState.copy(showNfcHelp = false) }
+                            },
+                            onChunkKbChange = { kb ->
+                                store.setChunkKb(kb)
+                                refreshFromStore()
+                            },
+                            onAutoUpdateChange = { enabled ->
+                                store.setAutoUpdateEnabled(enabled)
+                                refreshFromStore()
+                            },
+                            onMonetChange = { enabled ->
+                                store.setMonetEnabled(enabled)
+                                refreshFromStore()
+                            },
+                            onAudioRoleChange = { role -> audioManager.setRole(role) },
+                            onAudioToggle = { onAudioToggle() },
+                            imageFaxActions = imageFaxActions,
+                            qrActions = qrActions,
+                            lanActions = lanActions,
+                        )
+                    }
                 }
             }
         }
