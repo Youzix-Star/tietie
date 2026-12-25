@@ -38,6 +38,7 @@ import androidx.core.content.FileProvider
 import io.github.youzixstar.tietie.audio.AudioTransferManager
 import io.github.youzixstar.tietie.imagefax.ImageFaxManager
 import io.github.youzixstar.tietie.lansend.LanTransferManager
+import io.github.youzixstar.tietie.huaweishare.HuaweiShareTransferManager
 import io.github.youzixstar.tietie.ui.ImageFaxActions
 import io.github.youzixstar.tietie.ui.LanActions
 import io.github.youzixstar.tietie.ui.QrActions
@@ -151,6 +152,8 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var lanManager: LanTransferManager
     private lateinit var lanActions: LanActions
+    private lateinit var huaweiManager: HuaweiShareTransferManager
+    private lateinit var huaweiActions: LanActions
 
     // Android 17 起局域网发现与连接需要运行时「本地网络」权限，旧系统隐式授予。
     private val localNetworkPermission =
@@ -161,6 +164,17 @@ class MainActivity : ComponentActivity() {
             } else {
                 Logs.i(TAG, "LOCAL_NETWORK permission denied")
                 lanManager.permissionDenied()
+            }
+        }
+
+    private val huaweiNetworkPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                Logs.i(TAG, "user action: start huawei share after LOCAL_NETWORK granted")
+                huaweiManager.toggle()
+            } else {
+                Logs.i(TAG, "LOCAL_NETWORK permission denied for huawei share")
+                huaweiManager.permissionDenied()
             }
         }
 
@@ -188,6 +202,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun onHuaweiToggle() {
+        val huawei = uiState.huawei
+        if (huawei.running) {
+            Logs.i(TAG, "user action: stop huawei share role=${huawei.role}")
+            huaweiManager.toggle()
+            return
+        }
+        if (hasLocalNetworkPermission()) {
+            Logs.i(TAG, "user action: start huawei share role=${huawei.role}")
+            huaweiManager.toggle()
+        } else {
+            Logs.i(TAG, "requesting ACCESS_LOCAL_NETWORK permission for huawei share")
+            huaweiNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }
+    }
+
     // ------------------------------------------------------------------ lifecycle
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -202,13 +232,13 @@ class MainActivity : ComponentActivity() {
         audioManager = AudioTransferManager(this, store) { audioState ->
             postUi {
                 uiState = uiState.copy(audio = audioState)
-                keepScreenOn(audioState.running || uiState.imageFax.running || uiState.qr.running || uiState.lan.running || readerActive)
+                keepScreenOn(audioState.running || uiState.imageFax.running || uiState.qr.running || uiState.lan.running || uiState.huawei.running || readerActive)
             }
         }
         imageFaxManager = ImageFaxManager(this) { faxState ->
             postUi {
                 uiState = uiState.copy(imageFax = faxState)
-                keepScreenOn(faxState.running || uiState.audio.running || uiState.qr.running || uiState.lan.running || readerActive)
+                keepScreenOn(faxState.running || uiState.audio.running || uiState.qr.running || uiState.lan.running || uiState.huawei.running || readerActive)
             }
         }
         imageFaxActions = ImageFaxActions(
@@ -223,7 +253,7 @@ class MainActivity : ComponentActivity() {
         qrManager = QrTransferManager(this, store) { qrState ->
             postUi {
                 uiState = uiState.copy(qr = qrState)
-                keepScreenOn(qrState.running || uiState.audio.running || uiState.imageFax.running || uiState.lan.running || readerActive)
+                keepScreenOn(qrState.running || uiState.audio.running || uiState.imageFax.running || uiState.lan.running || uiState.huawei.running || readerActive)
             }
         }
         qrActions = QrActions(
@@ -241,7 +271,7 @@ class MainActivity : ComponentActivity() {
         lanManager = LanTransferManager(this, store) { lanState ->
             postUi {
                 uiState = uiState.copy(lan = lanState)
-                keepScreenOn(lanState.running || uiState.audio.running || uiState.imageFax.running || uiState.qr.running || readerActive)
+                keepScreenOn(lanState.running || uiState.huawei.running || uiState.audio.running || uiState.imageFax.running || uiState.qr.running || readerActive)
             }
         }
         lanActions = LanActions(
@@ -252,6 +282,24 @@ class MainActivity : ComponentActivity() {
             onTabActive = { active -> lanManager.setTabActive(active) },
             onPinSubmit = { pin -> lanManager.submitPin(pin) },
             onPinDismiss = { lanManager.dismissPin() },
+        )
+        huaweiManager = HuaweiShareTransferManager(this, store) { huaweiState ->
+            postUi {
+                uiState = uiState.copy(huawei = huaweiState)
+                keepScreenOn(
+                    huaweiState.running || uiState.lan.running || uiState.audio.running ||
+                        uiState.imageFax.running || uiState.qr.running || readerActive,
+                )
+            }
+        }
+        huaweiActions = LanActions(
+            onRoleChange = { role -> huaweiManager.setRole(role) },
+            onToggle = { onHuaweiToggle() },
+            onSelectDevice = { id -> huaweiManager.selectDevice(id) },
+            onRefresh = { huaweiManager.refresh() },
+            onTabActive = { active -> huaweiManager.setTabActive(active) },
+            onPinSubmit = {},
+            onPinDismiss = {},
         )
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         initialOutboxText = store.getOutbox()
@@ -322,6 +370,7 @@ class MainActivity : ComponentActivity() {
                 imageFaxActions = imageFaxActions,
                 qrActions = qrActions,
                 lanActions = lanActions,
+                huaweiActions = huaweiActions,
             )
             }
         }
@@ -351,6 +400,7 @@ class MainActivity : ComponentActivity() {
             refreshIdleStatus()
         }
         lanManager.onResume()
+        huaweiManager.onResume()
         updateRuntime()
     }
 
@@ -365,6 +415,7 @@ class MainActivity : ComponentActivity() {
         imageFaxManager.stop()
         qrManager.stop()
         lanManager.onPause()
+        huaweiManager.onPause()
         keepScreenOn(false)
         updateRuntime()
     }
@@ -375,6 +426,7 @@ class MainActivity : ComponentActivity() {
         imageFaxManager.stop()
         qrManager.stop()
         lanManager.stop()
+        huaweiManager.stop()
         store.setTransferListener(null)
         disableReaderMode()
         super.onDestroy()
