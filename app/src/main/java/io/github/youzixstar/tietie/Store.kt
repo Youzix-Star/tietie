@@ -628,6 +628,12 @@ class Store private constructor(context: Context) {
         notifyTransferChanged()
     }
 
+    /** Stores a text message recovered from the flashlight / light-sensor link. */
+    fun receiveLightText(text: String, now: Long = System.currentTimeMillis()) {
+        synchronized(this) { addReceivedTextInternal(text, now) }
+        notifyTransferChanged()
+    }
+
     /** Stores a text message recovered from a dynamic QR stream. */
     fun receiveOpticalText(text: String, now: Long = System.currentTimeMillis()) {
         synchronized(this) { addReceivedTextInternal(text, now) }

@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.github.youzixstar.tietie.audio.AudioTransferManager
+import io.github.youzixstar.tietie.light.LightTransferManager
 import io.github.youzixstar.tietie.lansend.LanTransferManager
 import io.github.youzixstar.tietie.mutualshare.MtaTransferManager
 import io.github.youzixstar.tietie.webshare.WebTransferManager
@@ -103,6 +104,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var audioManager: AudioTransferManager
     private var pendingAudioStart = false
+    private lateinit var lightManager: LightTransferManager
 
     private val recordAudioPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -284,13 +286,19 @@ class MainActivity : ComponentActivity() {
         audioManager = AudioTransferManager(this, store) { audioState ->
             postUi {
                 uiState = uiState.copy(audio = audioState)
-                keepScreenOn(audioState.running || uiState.web.running || uiState.qr.running || uiState.lan.running || uiState.mta.running || readerActive)
+                keepScreenOn(audioState.running || uiState.web.running || uiState.qr.running || uiState.lan.running || uiState.mta.running || uiState.light.running || readerActive)
+            }
+        }
+        lightManager = LightTransferManager(this, store) { lightState ->
+            postUi {
+                uiState = uiState.copy(light = lightState)
+                keepScreenOn(lightState.running || uiState.audio.running || uiState.web.running || uiState.qr.running || uiState.lan.running || uiState.mta.running || readerActive)
             }
         }
         qrManager = QrTransferManager(this, store) { qrState ->
             postUi {
                 uiState = uiState.copy(qr = qrState)
-                keepScreenOn(qrState.running || uiState.audio.running || uiState.web.running || uiState.lan.running || uiState.mta.running || readerActive)
+                keepScreenOn(qrState.running || uiState.audio.running || uiState.web.running || uiState.lan.running || uiState.mta.running || uiState.light.running || readerActive)
             }
         }
         qrActions = QrActions(
@@ -308,7 +316,7 @@ class MainActivity : ComponentActivity() {
         lanManager = LanTransferManager(this, store) { lanState ->
             postUi {
                 uiState = uiState.copy(lan = lanState)
-                keepScreenOn(lanState.running || uiState.audio.running || uiState.web.running || uiState.qr.running || uiState.mta.running || readerActive)
+                keepScreenOn(lanState.running || uiState.audio.running || uiState.web.running || uiState.qr.running || uiState.mta.running || uiState.light.running || readerActive)
             }
         }
         lanActions = LanActions(
@@ -418,6 +426,8 @@ class MainActivity : ComponentActivity() {
                 },
                 onAudioRoleChange = { role -> audioManager.setRole(role) },
                 onAudioToggle = { onAudioToggle() },
+                onLightRoleChange = { role -> lightManager.setRole(role) },
+                onLightToggle = { onLightToggle() },
                 webActions = webActions,
                 qrActions = qrActions,
                 lanActions = lanActions,
@@ -464,6 +474,7 @@ class MainActivity : ComponentActivity() {
         synchronized(readerLock) { readerActive = false }
         disableReaderMode()
         audioManager.stop()
+        lightManager.stop()
         qrManager.stop()
         lanManager.onPause()
         mtaManager.onPause()
@@ -475,6 +486,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         Logs.i(TAG, "onDestroy")
         audioManager.stop()
+        lightManager.stop()
         qrManager.stop()
         lanManager.stop()
         mtaManager.stop()
@@ -743,6 +755,17 @@ class MainActivity : ComponentActivity() {
             Logs.i(TAG, "requesting RECORD_AUDIO permission for audio role=${audio.role}")
             pendingAudioStart = true
             recordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun onLightToggle() {
+        val light = uiState.light
+        if (light.running) {
+            Logs.i(TAG, "user action: stop light role=" + light.role)
+            lightManager.stop()
+        } else {
+            Logs.i(TAG, "user action: start light role=" + light.role)
+            lightManager.start()
         }
     }
 

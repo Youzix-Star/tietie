@@ -123,6 +123,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import java.io.File
 import java.util.Locale
 import io.github.youzixstar.tietie.AudioRole
+import io.github.youzixstar.tietie.LightRole
 import io.github.youzixstar.tietie.BuildConfig
 import io.github.youzixstar.tietie.HistoryEntry
 import io.github.youzixstar.tietie.HistoryKind
@@ -193,6 +194,8 @@ fun TieTieApp(
     onMonetChange: (Boolean) -> Unit,
     onAudioRoleChange: (AudioRole) -> Unit,
     onAudioToggle: () -> Unit,
+    onLightRoleChange: (LightRole) -> Unit,
+    onLightToggle: () -> Unit,
     webActions: WebActions,
     qrActions: QrActions,
     lanActions: LanActions,
@@ -233,6 +236,7 @@ fun TieTieApp(
         }
         val stopAllServices: () -> Unit = {
             if (state.audio.running) onAudioToggle()
+            if (state.light.running) onLightToggle()
             if (state.web.running) webActions.onToggle()
             if (state.qr.running) qrActions.onToggle()
             if (state.lan.running) lanActions.onToggle()
@@ -267,6 +271,8 @@ fun TieTieApp(
                 onDismissNfcHelp = onDismissNfcHelp,
                 onAudioRoleChange = onAudioRoleChange,
                 onAudioToggle = onAudioToggle,
+                onLightRoleChange = onLightRoleChange,
+                onLightToggle = onLightToggle,
                 webActions = webActions,
                 qrActions = qrActions,
                 lanActions = lanActions,
@@ -274,8 +280,9 @@ fun TieTieApp(
                 menuAnchor = menuAnchor,
                 onToggleSettingsMenu = { showSettingsMenu = !showSettingsMenu },
                 onSelectOtherMode = { target ->
-                    if (target == TransferMode.AUDIO || target == TransferMode.QR || target == TransferMode.MTA) {
+                    if (target == TransferMode.AUDIO || target == TransferMode.QR || target == TransferMode.MTA || target == TransferMode.LIGHT) {
                         if (state.audio.running) onAudioToggle()
+                        if (state.light.running) onLightToggle()
                         if (state.web.running) webActions.onToggle()
                         if (state.qr.running) qrActions.onToggle()
                         if (state.lan.running) lanActions.onToggle()
@@ -307,6 +314,7 @@ fun TieTieApp(
                     .layerBackdropIfAvailable(pageBackdrop),
                 onBack = {
                     if (state.audio.running) onAudioToggle()
+                    if (state.light.running) onLightToggle()
                     if (state.web.running) webActions.onToggle()
                     if (state.qr.running) qrActions.onToggle()
                     if (state.lan.running) lanActions.onToggle()
@@ -506,7 +514,7 @@ fun TieTieApp(
     }
 }
 
-internal enum class TransferMode { NFC, AUDIO, WEB, QR, LAN, MTA, MORE }
+internal enum class TransferMode { NFC, AUDIO, WEB, QR, LAN, MTA, LIGHT, MORE }
 
 private val NfcNavIcon: ImageVector by lazy {
     ImageVector.Builder(
@@ -551,6 +559,8 @@ private fun TieTieMainScreen(
     onDismissNfcHelp: () -> Unit,
     onAudioRoleChange: (AudioRole) -> Unit,
     onAudioToggle: () -> Unit,
+    onLightRoleChange: (LightRole) -> Unit,
+    onLightToggle: () -> Unit,
     webActions: WebActions,
     qrActions: QrActions,
     lanActions: LanActions,
@@ -569,6 +579,8 @@ private fun TieTieMainScreen(
     val fileListState = rememberLazyListState()
     val audioSendListState = rememberLazyListState()
     val audioReceiveListState = rememberLazyListState()
+    val lightSendListState = rememberLazyListState()
+    val lightReceiveListState = rememberLazyListState()
     val webSendListState = rememberLazyListState()
     val webReceiveListState = rememberLazyListState()
     val qrSendListState = rememberLazyListState()
@@ -584,6 +596,10 @@ private fun TieTieMainScreen(
     )
     val audioPagerState = rememberPagerState(
         initialPage = if (state.audio.role == AudioRole.RECEIVE) 1 else 0,
+        pageCount = { 2 },
+    )
+    val lightPagerState = rememberPagerState(
+        initialPage = if (state.light.role == LightRole.RECEIVE) 1 else 0,
         pageCount = { 2 },
     )
     val webPagerState = rememberPagerState(
@@ -610,6 +626,7 @@ private fun TieTieMainScreen(
     val outboxText = state.outboxText
     val outboxBytes = remember(outboxText) { Utf8.byteLength(outboxText) }
     val audio = state.audio
+    val light = state.light
     val canSendAudio = when (state.outboxMode) {
         OutboxMode.TEXT -> outboxBytes > 0
         OutboxMode.FILE -> state.outgoingFile != null && !state.outgoingFile.completed
@@ -635,12 +652,14 @@ private fun TieTieMainScreen(
         TransferMode.QR -> qrPagerState
         TransferMode.LAN -> lanPagerState
         TransferMode.MTA -> mtaPagerState
+        TransferMode.LIGHT -> lightPagerState
         TransferMode.MORE -> nfcPagerState
     }
     val canScrollBackward by remember(
         transferMode,
         nfcPagerState,
         audioPagerState,
+        lightPagerState,
         webPagerState,
         qrPagerState,
         lanPagerState,
@@ -665,6 +684,8 @@ private fun TieTieMainScreen(
                 transferMode == TransferMode.NFC -> fileListState
                 transferMode == TransferMode.AUDIO && audioPagerState.currentPage == 0 -> audioSendListState
                 transferMode == TransferMode.AUDIO -> audioReceiveListState
+                transferMode == TransferMode.LIGHT && lightPagerState.currentPage == 0 -> lightSendListState
+                transferMode == TransferMode.LIGHT -> lightReceiveListState
                 transferMode == TransferMode.WEB && webPagerState.currentPage == 0 -> webSendListState
                 transferMode == TransferMode.WEB -> webReceiveListState
                 transferMode == TransferMode.QR && qrPagerState.currentPage == 0 -> qrSendListState
@@ -692,6 +713,12 @@ private fun TieTieMainScreen(
     LaunchedEffect(audioPagerState) {
         snapshotFlow { audioPagerState.settledPage }.collect { page ->
             onAudioRoleChange(if (page == 1) AudioRole.RECEIVE else AudioRole.SEND)
+            if (page == 1) focusManager.clearFocus()
+        }
+    }
+    LaunchedEffect(lightPagerState) {
+        snapshotFlow { lightPagerState.settledPage }.collect { page ->
+            onLightRoleChange(if (page == 1) LightRole.RECEIVE else LightRole.SEND)
             if (page == 1) focusManager.clearFocus()
         }
     }
@@ -735,6 +762,7 @@ private fun TieTieMainScreen(
     // 音频 / 网页 / 二维码 / 局域网 / 互传模式下按返回键先回到 NFC 模式，而不是直接退出。
     BackHandler(enabled = handleBackToNfc && transferMode != TransferMode.NFC) {
         if (audio.running) onAudioToggle()
+        if (light.running) onLightToggle()
         if (web.running) webActions.onToggle()
         if (qr.running) qrActions.onToggle()
         if (lan.running) lanActions.onToggle()
@@ -757,6 +785,7 @@ private fun TieTieMainScreen(
                     TransferMode.QR -> "二维码"
                     TransferMode.LAN -> "局域网"
                     TransferMode.MTA -> "互传联盟"
+                    TransferMode.LIGHT -> "光通信"
                     TransferMode.MORE -> "更多"
                 },
                 isContentScrolled = canScrollBackward,
@@ -818,6 +847,12 @@ private fun TieTieMainScreen(
                                 if (index == 1) focusManager.clearFocus()
                                 scope.launch { audioPagerState.animateScrollToPage(index) }
                                 onAudioRoleChange(if (index == 1) AudioRole.RECEIVE else AudioRole.SEND)
+                            }
+
+                            TransferMode.LIGHT -> if (!light.running) {
+                                if (index == 1) focusManager.clearFocus()
+                                scope.launch { lightPagerState.animateScrollToPage(index) }
+                                onLightRoleChange(if (index == 1) LightRole.RECEIVE else LightRole.SEND)
                             }
 
                             TransferMode.WEB -> {
@@ -900,6 +935,15 @@ private fun TieTieMainScreen(
                         onToggle = onAudioToggle,
                     )
 
+                    TransferMode.LIGHT -> LightActionBar(
+                        role = light.role,
+                        running = light.running,
+                        enabled = light.running || light.role == LightRole.RECEIVE || outboxBytes > 0,
+                        style = glassStyle,
+                        backdrop = contentBackdrop,
+                        onToggle = onLightToggle,
+                    )
+
                     TransferMode.WEB -> LanActionBar(
                         role = web.role,
                         running = web.running,
@@ -948,6 +992,7 @@ private fun TieTieMainScreen(
                         onSelect = { target ->
                             if (target != transferMode) {
                                 if (audio.running && target != TransferMode.AUDIO) onAudioToggle()
+                                if (light.running && target != TransferMode.LIGHT) onLightToggle()
                                 if (web.running && target != TransferMode.WEB) webActions.onToggle()
                                 if (qr.running && target != TransferMode.QR) qrActions.onToggle()
                                 if (lan.running && target != TransferMode.LAN) lanActions.onToggle()
@@ -1048,6 +1093,34 @@ private fun TieTieMainScreen(
                         AudioReceivePage(
                             state = state,
                             listState = audioReceiveListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            onShowClearDialog = { showClearDialog = true },
+                            onOpenFile = onOpenFile,
+                            onShareFile = onShareFile,
+                            onCopyText = onCopyText,
+                        )
+                    }
+                }
+
+                TransferMode.LIGHT -> HorizontalPager(
+                    state = lightPagerState,
+                    userScrollEnabled = !light.running,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    if (page == 0) {
+                        LightSendPage(
+                            state = state,
+                            listState = lightSendListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            outboxBytes = outboxBytes,
+                            onOutboxTextChange = onOutboxTextChange,
+                        )
+                    } else {
+                        LightReceivePage(
+                            state = state,
+                            listState = lightReceiveListState,
                             scrollBehavior = scrollBehavior,
                             innerPadding = innerPadding,
                             onShowClearDialog = { showClearDialog = true },

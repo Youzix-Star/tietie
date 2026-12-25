@@ -33,6 +33,25 @@ data class AudioUiState(
     val retries: Int = 0,
 )
 
+enum class LightRole(val key: String) {
+    SEND("send"),
+    RECEIVE("receive");
+
+    companion object {
+        fun fromKey(key: String?): LightRole = if (key == RECEIVE.key) RECEIVE else SEND
+    }
+}
+
+data class LightUiState(
+    val role: LightRole = LightRole.SEND,
+    val running: Boolean = false,
+    val statusText: String = "",
+    val statusTone: StatusTone = StatusTone.NEUTRAL,
+    val frameIndex: Int = 0,
+    val frameCount: Int = 0,
+    val lux: Float = 0f,
+)
+
 /** Which side of the dynamic-QR (screen to camera) link this phone plays. */
 enum class QrRole(val key: String) {
     SEND("send"),
@@ -160,6 +179,7 @@ data class TieTieUiState(
     val autoUpdate: Boolean = true,
     val monet: Boolean = true,
     val audio: AudioUiState = AudioUiState(),
+    val light: LightUiState = LightUiState(),
     val qr: QrUiState = QrUiState(),
     val lan: LanUiState = LanUiState(),
     val mta: LanUiState = LanUiState(),
