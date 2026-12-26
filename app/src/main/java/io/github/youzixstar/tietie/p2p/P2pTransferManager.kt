@@ -113,6 +113,7 @@ class P2pTransferManager(
     private var receiverRegistered = false
     private var lastDiscoverAt = 0L
     private var emptyPeersSince = 0L
+    private var discoverRetries = 0
 
     private val p2pReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -123,6 +124,7 @@ class P2pTransferManager(
                 }
                 WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> {
                     Logs.i(TAG, "broadcast: connection changed")
+                    logConnectionInfo()
                 }
                 WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION -> {
                     val wifiState = intent.getIntExtra(WifiP2pManager.EXTRA_WIFI_STATE, -1)
@@ -238,7 +240,6 @@ class P2pTransferManager(
         var oldServer: LocalSendServer? = null
         var oldHost: MtaP2pHost? = null
         var oldConn: HttpURLConnection? = null
-        var hadGroup = false
         synchronized(lock) {
             sendCancelled = true
             sendGen++
@@ -249,7 +250,6 @@ class P2pTransferManager(
             host = null
             oldConn = activeConn
             activeConn = null
-            hadGroup = connectedAddress != null || groupOwnerAddress != null
             connectedAddress = null
             groupOwnerAddress = null
             resetReceiveTrackingLocked()
@@ -284,7 +284,7 @@ class P2pTransferManager(
         quietly { oldServer?.cancelActiveSession() }
         quietly { oldServer?.stop() }
         quietly { oldHost?.stop() }
-        if (hadGroup) removeSenderGroup()
+        removeSenderGroup()
     }
 
     // ------------------------------------------------------------------ Wi-Fi Direct plumbing
@@ -322,11 +322,67 @@ class P2pTransferManager(
         }
     }
 
-    private fun removeSenderGroup() {
+    @SuppressLint("MissingPermission")
+    private fun removeSenderGroup(onDone: (() -> Unit)? = null) {
         mainHandler.post {
             val mgr = p2pManager
             val ch = p2pChannel
-            if (mgr != null && ch != null) quietly { mgr.removeGroup(ch, null) }
+            if (mgr == null || ch == null) {
+                onDone?.invoke()
+                return@post
+            }
+            val doRemove: () -> Unit = {
+                try {
+                    mgr.removeGroup(ch, object : WifiP2pManager.ActionListener {
+                        override fun onSuccess() {
+                            Logs.i(TAG, "removeGroup ok")
+                            onDone?.invoke()
+                        }
+
+                        override fun onFailure(reason: Int) {
+                            Logs.i(TAG, "removeGroup failed reason=$reason")
+                            onDone?.invoke()
+                        }
+                    })
+                } catch (e: Exception) {
+                    Logs.w(TAG, "removeGroup error: ${e.message}")
+                    onDone?.invoke()
+                }
+            }
+            try {
+                mgr.cancelConnect(ch, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() {
+                        Logs.i(TAG, "cancelConnect ok")
+                        mainHandler.postDelayed(doRemove, 150)
+                    }
+
+                    override fun onFailure(reason: Int) {
+                        Logs.i(TAG, "cancelConnect failed reason=$reason")
+                        mainHandler.postDelayed(doRemove, 150)
+                    }
+                })
+            } catch (e: Exception) {
+                Logs.w(TAG, "cancelConnect error: ${e.message}")
+                doRemove()
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun logConnectionInfo() {
+        val mgr = p2pManager
+        val ch = p2pChannel
+        if (mgr == null || ch == null) return
+        try {
+            @Suppress("DEPRECATION")
+            mgr.requestConnectionInfo(ch) { info ->
+                Logs.i(
+                    TAG,
+                    "connection info: formed=${info?.groupFormed == true} isGO=${info?.isGroupOwner} " +
+                        "owner=${info?.groupOwnerAddress?.hostAddress}",
+                )
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -339,6 +395,7 @@ class P2pTransferManager(
         WifiP2pManager.P2P_UNSUPPORTED -> "设备不支持 Wi-Fi Direct"
         WifiP2pManager.BUSY -> "系统忙，请稍后重试"
         WifiP2pManager.NO_SERVICE_REQUESTS -> "等待系统确认"
+        WifiP2pManager.ERROR -> "对方未就绪（请确认对方已点「接收」并停留在接收页）"
         else -> "系统错误（$reason）"
     }
 
@@ -429,6 +486,7 @@ class P2pTransferManager(
             emit(state)
         }
         Logs.i(TAG, "startDiscovery clear=$clear")
+        synchronized(lock) { discoverRetries = 0 }
         discoverPeers(mgr, ch)
         mainHandler.removeCallbacks(pollPeersRunnable)
         mainHandler.post(pollPeersRunnable)
@@ -445,6 +503,28 @@ class P2pTransferManager(
 
                 override fun onFailure(reason: Int) {
                     Logs.w(TAG, "discoverPeers failed reason=$reason")
+                    val shouldRetry = synchronized(lock) {
+                        if (tabActive && foreground && state.role == LanRole.SEND && !state.running &&
+                            reason == WifiP2pManager.BUSY && discoverRetries < 2
+                        ) {
+                            discoverRetries++
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    if (shouldRetry) {
+                        Logs.i(TAG, "discover busy, retry #$discoverRetries after cleanup")
+                        removeSenderGroup {
+                            mainHandler.postDelayed({
+                                val still = synchronized(lock) {
+                                    tabActive && foreground && state.role == LanRole.SEND && !state.running
+                                }
+                                if (still) discoverPeers(mgr, ch)
+                            }, 500)
+                        }
+                        return
+                    }
                     synchronized(lock) {
                         if (tabActive && foreground && state.role == LanRole.SEND && !state.running) {
                             state = state.copy(
@@ -888,9 +968,10 @@ class P2pTransferManager(
         }
         if (cancelling) {
             quietly { oldConn?.disconnect() }
-            removeSenderGroup()
-            if (synchronized(lock) { tabActive && foreground && state.role == LanRole.SEND }) {
-                mainHandler.postDelayed({ startDiscovery(clear = false) }, 350)
+            removeSenderGroup {
+                if (synchronized(lock) { tabActive && foreground && state.role == LanRole.SEND }) {
+                    mainHandler.postDelayed({ startDiscovery(clear = false) }, 150)
+                }
             }
             return
         }
@@ -930,7 +1011,7 @@ class P2pTransferManager(
             state = state.copy(
                 running = true,
                 discovering = false,
-                statusText = "正在连接 ${selected.alias}…",
+                statusText = "正在连接 ${selected.alias}…（约需 5–15 秒）",
                 statusTone = StatusTone.ACCENT,
                 peerName = selected.alias,
                 transferName = if (payload.isText) "文字" else payload.name,
@@ -973,29 +1054,47 @@ class P2pTransferManager(
             finishSendError(gen, "无法初始化 Wi-Fi Direct")
             return
         }
+        val startedAt = SystemClock.elapsedRealtime()
+        val deadline = startedAt + CONNECT_TIMEOUT_MS
+        var connectAttempted = false
+        var connected = false
+        var busyRetries = 0
+        var lastFormed = -1
+        var lastConnectEmit = 0L
+
+        fun active(): Boolean = synchronized(lock) {
+            gen == sendGen && state.running && !sendCancelled
+        }
+
         val hadGroup = synchronized(lock) { connectedAddress != null || groupOwnerAddress != null }
         if (hadGroup) {
             synchronized(lock) {
                 connectedAddress = null
                 groupOwnerAddress = null
             }
-            quietly { mgr.removeGroup(ch, null) }
-        }
-        val deadline = SystemClock.elapsedRealtime() + CONNECT_TIMEOUT_MS
-        var connectAttempted = false
-        var connected = false
-        var lastFormed = -1
-
-        fun active(): Boolean = synchronized(lock) {
-            gen == sendGen && state.running && !sendCancelled
         }
 
         lateinit var pollConnection: () -> Unit
         pollConnection = poll@{
             if (!active() || connected) return@poll
-            if (SystemClock.elapsedRealtime() > deadline) {
-                finishSendError(gen, "连接超时")
+            val now = SystemClock.elapsedRealtime()
+            if (now > deadline) {
+                finishSendError(gen, "连接超时，请确认对方停留在「接收」页后重试")
                 return@poll
+            }
+            if (now - lastConnectEmit >= 2000L) {
+                lastConnectEmit = now
+                val waited = ((now - startedAt) / 1000L).coerceAtLeast(0L)
+                Logs.i(TAG, "connecting… waited=${waited}s formed=$lastFormed")
+                synchronized(lock) {
+                    if (active()) {
+                        state = state.copy(
+                            statusText = "正在连接 ${device.alias}… 已等待 $waited 秒，请勿停止",
+                            statusTone = StatusTone.ACCENT,
+                        )
+                        emit(state)
+                    }
+                }
             }
             try {
                 @Suppress("DEPRECATION")
@@ -1052,10 +1151,25 @@ class P2pTransferManager(
 
                     override fun onFailure(reason: Int) {
                         Logs.w(TAG, "connect failed reason=$reason")
-                        if (reason == WifiP2pManager.BUSY && active() && SystemClock.elapsedRealtime() < deadline) {
+                        if (!active()) return
+                        if (reason == WifiP2pManager.BUSY && busyRetries < 4 &&
+                            SystemClock.elapsedRealtime() < deadline
+                        ) {
+                            busyRetries++
                             connectAttempted = false
-                            quietly { mgr.removeGroup(ch, null) }
-                            mainHandler.postDelayed({ doConnect() }, 800)
+                            Logs.i(TAG, "connect busy, clearing stale link then retry #$busyRetries")
+                            synchronized(lock) {
+                                if (active()) {
+                                    state = state.copy(
+                                        statusText = "系统忙，正在清理上次连接…（重试 $busyRetries）",
+                                        statusTone = StatusTone.ACCENT,
+                                    )
+                                    emit(state)
+                                }
+                            }
+                            removeSenderGroup {
+                                if (active()) mainHandler.postDelayed({ doConnect() }, 700)
+                            }
                         } else {
                             finishSendError(gen, "连接失败：${reasonText(reason)}")
                         }
@@ -1069,10 +1183,12 @@ class P2pTransferManager(
         }
 
         mainHandler.postDelayed({
-            if (active() && !connected) finishSendError(gen, "连接超时")
+            if (active() && !connected) finishSendError(gen, "连接超时，请确认对方停留在「接收」页后重试")
         }, CONNECT_TIMEOUT_MS)
         if (hadGroup) {
-            mainHandler.postDelayed({ doConnect() }, 400)
+            removeSenderGroup {
+                if (active()) mainHandler.postDelayed({ doConnect() }, 400)
+            }
         } else {
             doConnect()
         }
@@ -1332,8 +1448,9 @@ class P2pTransferManager(
             )
             emit(state)
         }
-        removeSenderGroup()
-        resumeDiscoveryAfterSend(rediscover = true)
+        removeSenderGroup {
+            resumeDiscoveryAfterSend(rediscover = true)
+        }
     }
 
     private fun resumeDiscoveryAfterSend(rediscover: Boolean) {
