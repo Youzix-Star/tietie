@@ -201,6 +201,7 @@ fun TieTieApp(
     qrActions: QrActions,
     lanActions: LanActions,
     mtaActions: LanActions,
+    p2pActions: LanActions,
     hotspotActions: HotspotActions,
 ) {
     TieTieTheme(monet = state.monet) {
@@ -249,6 +250,7 @@ fun TieTieApp(
             if (state.qr.running) qrActions.onToggle()
             if (state.lan.running) lanActions.onToggle()
             if (state.mta.running) mtaActions.onToggle()
+            if (state.p2p.running) p2pActions.onToggle()
         }
         val mainHost: @Composable (
             TransferMode,
@@ -287,17 +289,19 @@ fun TieTieApp(
                 qrActions = qrActions,
                 lanActions = lanActions,
                 mtaActions = mtaActions,
+                p2pActions = p2pActions,
                 hotspotActions = hotspotActions,
                 menuAnchor = menuAnchor,
                 onToggleSettingsMenu = { showSettingsMenu = !showSettingsMenu },
                 onSelectOtherMode = { target ->
-                    if (target == TransferMode.AUDIO || target == TransferMode.QR || target == TransferMode.MTA || target == TransferMode.LIGHT || target == TransferMode.HOTSPOT) {
+                    if (target == TransferMode.AUDIO || target == TransferMode.QR || target == TransferMode.MTA || target == TransferMode.LIGHT || target == TransferMode.HOTSPOT || target == TransferMode.P2P) {
                         if (state.audio.running) onAudioToggle()
                         if (state.light.running) onLightToggle()
                         if (state.web.running) webActions.onToggle()
                         if (state.qr.running) qrActions.onToggle()
                         if (state.lan.running) lanActions.onToggle()
                         if (state.mta.running) mtaActions.onToggle()
+                        if (state.p2p.running) p2pActions.onToggle()
                         transferMode = TransferMode.MORE
                         val destination = TieTieRoute.Mode(target.name)
                         if (backStack.lastOrNull() != destination) backStack.add(destination)
@@ -331,6 +335,7 @@ fun TieTieApp(
                     if (state.qr.running) qrActions.onToggle()
                     if (state.lan.running) lanActions.onToggle()
                     if (state.mta.running) mtaActions.onToggle()
+                    if (state.p2p.running) p2pActions.onToggle()
                     if (backStack.size > 1) backStack.removeLastOrNull() else activity?.finish()
                 },
                 transition = NavTransitions.MiuixDefault,
@@ -564,7 +569,7 @@ fun TieTieApp(
     }
 }
 
-internal enum class TransferMode { NFC, AUDIO, WEB, QR, LAN, MTA, LIGHT, MORE, HOTSPOT }
+internal enum class TransferMode { NFC, AUDIO, WEB, QR, LAN, MTA, LIGHT, MORE, HOTSPOT, P2P }
 
 private val NfcNavIcon: ImageVector by lazy {
     ImageVector.Builder(
@@ -617,6 +622,7 @@ private fun TieTieMainScreen(
     qrActions: QrActions,
     lanActions: LanActions,
     mtaActions: LanActions,
+    p2pActions: LanActions,
     hotspotActions: HotspotActions,
     menuAnchor: GlassPopupAnchor,
     onToggleSettingsMenu: () -> Unit,
@@ -642,6 +648,8 @@ private fun TieTieMainScreen(
     val lanReceiveListState = rememberLazyListState()
     val mtaSendListState = rememberLazyListState()
     val mtaReceiveListState = rememberLazyListState()
+    val p2pSendListState = rememberLazyListState()
+    val p2pReceiveListState = rememberLazyListState()
     val moreListState = rememberLazyListState()
     val hotspotHostListState = rememberLazyListState()
     val hotspotJoinListState = rememberLazyListState()
@@ -673,6 +681,10 @@ private fun TieTieMainScreen(
         initialPage = if (state.mta.role == LanRole.RECEIVE) 1 else 0,
         pageCount = { 2 },
     )
+    val p2pPagerState = rememberPagerState(
+        initialPage = if (state.p2p.role == LanRole.RECEIVE) 1 else 0,
+        pageCount = { 2 },
+    )
     val hotspotPagerState = rememberPagerState(
         initialPage = if (state.hotspot.role == HotspotRole.JOIN) 1 else 0,
         pageCount = { 2 },
@@ -694,6 +706,7 @@ private fun TieTieMainScreen(
     val qr = state.qr
     val lan = state.lan
     val mta = state.mta
+    val p2p = state.p2p
     val canSendQr = when (state.outboxMode) {
         OutboxMode.TEXT -> outboxBytes > 0
         OutboxMode.FILE -> state.outgoingFile != null && !state.outgoingFile.completed
@@ -703,6 +716,7 @@ private fun TieTieMainScreen(
         OutboxMode.FILE -> state.outgoingFile != null && !state.outgoingFile.completed
     }
     val canSendMta = canSendLan
+    val canSendP2p = canSendLan
     val web = state.web
     val hotspot = state.hotspot
     val activePager = when (transferMode) {
@@ -714,6 +728,7 @@ private fun TieTieMainScreen(
         TransferMode.MTA -> mtaPagerState
         TransferMode.LIGHT -> lightPagerState
         TransferMode.HOTSPOT -> hotspotPagerState
+        TransferMode.P2P -> p2pPagerState
         TransferMode.MORE -> nfcPagerState
     }
     val canScrollBackward by remember(
@@ -725,6 +740,7 @@ private fun TieTieMainScreen(
         qrPagerState,
         lanPagerState,
         mtaPagerState,
+        p2pPagerState,
         hotspotPagerState,
         textListState,
         fileListState,
@@ -738,6 +754,8 @@ private fun TieTieMainScreen(
         lanReceiveListState,
         mtaSendListState,
         mtaReceiveListState,
+        p2pSendListState,
+        p2pReceiveListState,
         hotspotHostListState,
         hotspotJoinListState,
         scrollBehavior,
@@ -758,6 +776,8 @@ private fun TieTieMainScreen(
                 transferMode == TransferMode.LAN -> lanReceiveListState
                 transferMode == TransferMode.MTA && mtaPagerState.currentPage == 0 -> mtaSendListState
                 transferMode == TransferMode.MTA -> mtaReceiveListState
+                transferMode == TransferMode.P2P && p2pPagerState.currentPage == 0 -> p2pSendListState
+                transferMode == TransferMode.P2P -> p2pReceiveListState
                 transferMode == TransferMode.HOTSPOT && hotspotPagerState.currentPage == 0 -> hotspotHostListState
                 transferMode == TransferMode.HOTSPOT -> hotspotJoinListState
                 else -> moreListState
@@ -812,6 +832,12 @@ private fun TieTieMainScreen(
             if (page == 1) focusManager.clearFocus()
         }
     }
+    LaunchedEffect(p2pPagerState) {
+        snapshotFlow { p2pPagerState.settledPage }.collect { page ->
+            p2pActions.onRoleChange(if (page == 1) LanRole.RECEIVE else LanRole.SEND)
+            if (page == 1) focusManager.clearFocus()
+        }
+    }
     // 局域网发现与服务只在局域网页处于前台时运行，离开页面即停止。
     val lanTabActive = transferMode == TransferMode.LAN
     DisposableEffect(lanTabActive) {
@@ -837,6 +863,13 @@ private fun TieTieMainScreen(
         onDispose { mtaActions.onTabActive(false) }
     }
 
+    // Wi-Fi Direct 只在页面处于前台时扫描或建组。
+    val p2pTabActive = transferMode == TransferMode.P2P
+    DisposableEffect(p2pTabActive) {
+        p2pActions.onTabActive(p2pTabActive)
+        onDispose { p2pActions.onTabActive(false) }
+    }
+
     // 音频 / 网页 / 二维码 / 局域网 / 互传模式下按返回键先回到 NFC 模式，而不是直接退出。
     BackHandler(enabled = handleBackToNfc && transferMode != TransferMode.NFC) {
         if (hotspot.active) hotspotActions.onTabActive(false)
@@ -846,6 +879,7 @@ private fun TieTieMainScreen(
         if (qr.running) qrActions.onToggle()
         if (lan.running) lanActions.onToggle()
         if (mta.running) mtaActions.onToggle()
+        if (p2p.running) p2pActions.onToggle()
         focusManager.clearFocus()
         onTransferModeChange(TransferMode.NFC)
     }
@@ -867,6 +901,7 @@ private fun TieTieMainScreen(
                     TransferMode.LIGHT -> "光通信（实验性）"
                     TransferMode.MORE -> "更多"
                     TransferMode.HOTSPOT -> "一碰搭热点"
+                    TransferMode.P2P -> "Wi-Fi Direct"
                 },
                 isContentScrolled = canScrollBackward,
                 expandable = true,
@@ -964,6 +999,12 @@ private fun TieTieMainScreen(
                                 if (index == 1) focusManager.clearFocus()
                                 scope.launch { hotspotPagerState.animateScrollToPage(index) }
                                 hotspotActions.onRoleChange(if (index == 1) HotspotRole.JOIN else HotspotRole.HOST)
+                            }
+
+                            TransferMode.P2P -> if (!p2p.running) {
+                                if (index == 1) focusManager.clearFocus()
+                                scope.launch { p2pPagerState.animateScrollToPage(index) }
+                                p2pActions.onRoleChange(if (index == 1) LanRole.RECEIVE else LanRole.SEND)
                             }
 
                             TransferMode.MORE -> Unit
@@ -1069,6 +1110,16 @@ private fun TieTieMainScreen(
                         onToggle = mtaActions.onToggle,
                     )
 
+                    TransferMode.P2P -> LanActionBar(
+                        role = p2p.role,
+                        running = p2p.running,
+                        enabled = p2p.running || p2p.role == LanRole.RECEIVE ||
+                            (canSendP2p && p2p.selectedId != null),
+                        style = glassStyle,
+                        backdrop = contentBackdrop,
+                        onToggle = p2pActions.onToggle,
+                    )
+
                     TransferMode.HOTSPOT -> HotspotActionBar(
                         role = hotspot.role,
                         hotspot = hotspot,
@@ -1096,6 +1147,7 @@ private fun TieTieMainScreen(
                                 if (qr.running && target != TransferMode.QR) qrActions.onToggle()
                                 if (lan.running && target != TransferMode.LAN) lanActions.onToggle()
                                 if (mta.running && target != TransferMode.MTA) mtaActions.onToggle()
+                                if (p2p.running && target != TransferMode.P2P) p2pActions.onToggle()
                                 focusManager.clearFocus()
                                 onTransferModeChange(target)
                             }
@@ -1380,6 +1432,48 @@ private fun TieTieMainScreen(
                             lanState = mta,
                             labels = MtaPageLabels,
                             showLocalSendExtras = false,
+                        )
+                    }
+                }
+
+                TransferMode.P2P -> HorizontalPager(
+                    state = p2pPagerState,
+                    userScrollEnabled = !p2p.running,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    if (page == 0) {
+                        LanSendPage(
+                            state = state,
+                            listState = p2pSendListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            outboxBytes = outboxBytes,
+                            backdrop = contentBackdrop,
+                            glassStyle = glassStyle,
+                            actions = p2pActions,
+                            onOutboxTextChange = onOutboxTextChange,
+                            onModeSelected = onModeSelected,
+                            onPickFile = onPickFile,
+                            onClearOutgoingFile = onClearOutgoingFile,
+                            onRestartOutgoingFile = onRestartOutgoingFile,
+                            lanState = p2p,
+                            labels = P2pPageLabels,
+                            showLocalSendExtras = false,
+                        )
+                    } else {
+                        LanReceivePage(
+                            state = state,
+                            listState = p2pReceiveListState,
+                            scrollBehavior = scrollBehavior,
+                            innerPadding = innerPadding,
+                            onShowClearDialog = { showClearDialog = true },
+                            onOpenFile = onOpenFile,
+                            onShareFile = onShareFile,
+                            onCopyText = onCopyText,
+                            lanState = p2p,
+                            labels = P2pPageLabels,
+                            showLocalSendExtras = false,
+                            actions = p2pActions,
                         )
                     }
                 }

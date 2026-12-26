@@ -222,6 +222,7 @@ data class TieTieUiState(
     val qr: QrUiState = QrUiState(),
     val lan: LanUiState = LanUiState(),
     val mta: LanUiState = LanUiState(),
+    val p2p: LanUiState = LanUiState(),
     val web: WebUiState = WebUiState(),
     val hotspot: HotspotUiState = HotspotUiState(),
 )
