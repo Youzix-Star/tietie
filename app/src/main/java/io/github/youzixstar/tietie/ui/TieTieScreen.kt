@@ -113,7 +113,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.SoundWave
 import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
-import top.yukonga.miuix.kmp.icon.symbol.Wlan
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -579,6 +578,87 @@ private val NfcNavIcon: ImageVector by lazy {
                 "M20,2H4C2.9,2 2,2.9 2,4v18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V4c0,-1.1 " +
                     "-0.9,-2 -2,-2zM20,20H4V4h16v16zM18,6h-5c-1.1,0 -2,0.9 -2,2v2.28c-0.6,0.35 " +
                     "-1,0.98 -1,1.72 0,1.1 0.9,2 2,2s2,-0.9 2,-2c0,-0.74 -0.4,-1.37 -1,-1.72V8h3v8H8V8h2V6H6v12h12V6z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+    }.build()
+}
+
+private val LocalSendNavIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "LocalSend",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        addPath(
+            pathData = addPathNodes(
+                "M12,7.05 A4.95,4.95 0 1 0 12,16.95 A4.95,4.95 0 1 0 12,7.05 Z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+        addPath(
+            pathData = addPathNodes(
+                "M20.897,14.302 A9.19,9.19 0 0 0 20.897,9.698 A0.4,0.4 0 0 0 20.406,9.430 L19.794,9.617 " +
+                "A0.4,0.4 0 0 0 19.518,10.119 A7.75,7.75 0 0 1 19.518,13.881 A0.4,0.4 0 0 0 19.794,14.383 " +
+                "L20.406,14.570 A0.4,0.4 0 0 0 20.897,14.302 Z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+        addPath(
+            pathData = addPathNodes(
+                "M19.919,7.337 A9.19,9.19 0 0 0 16.663,4.081 A0.4,0.4 0 0 0 16.127,4.239 L15.826,4.804 " +
+                "A0.4,0.4 0 0 0 15.987,5.354 A7.75,7.75 0 0 1 18.646,8.013 A0.4,0.4 0 0 0 19.196,8.174 " +
+                "L19.761,7.873 A0.4,0.4 0 0 0 19.919,7.337 Z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+        addPath(
+            pathData = addPathNodes(
+                "M14.302,3.103 A9.19,9.19 0 0 0 9.698,3.103 A0.4,0.4 0 0 0 9.430,3.594 L9.617,4.206 " +
+                "A0.4,0.4 0 0 0 10.119,4.482 A7.75,7.75 0 0 1 13.881,4.482 A0.4,0.4 0 0 0 14.383,4.206 " +
+                "L14.570,3.594 A0.4,0.4 0 0 0 14.302,3.103 Z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+        addPath(
+            pathData = addPathNodes(
+                "M7.337,4.081 A9.19,9.19 0 0 0 4.081,7.337 A0.4,0.4 0 0 0 4.239,7.873 L4.804,8.174 A0.4,0.4 " +
+                "0 0 0 5.354,8.013 A7.75,7.75 0 0 1 8.013,5.354 A0.4,0.4 0 0 0 8.174,4.804 L7.873,4.239 " +
+                "A0.4,0.4 0 0 0 7.337,4.081 Z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+        addPath(
+            pathData = addPathNodes(
+                "M3.103,9.698 A9.19,9.19 0 0 0 3.103,14.302 A0.4,0.4 0 0 0 3.594,14.570 L4.206,14.383 " +
+                "A0.4,0.4 0 0 0 4.482,13.881 A7.75,7.75 0 0 1 4.482,10.119 A0.4,0.4 0 0 0 4.206,9.617 " +
+                "L3.594,9.430 A0.4,0.4 0 0 0 3.103,9.698 Z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+        addPath(
+            pathData = addPathNodes(
+                "M4.081,16.663 A9.19,9.19 0 0 0 7.337,19.919 A0.4,0.4 0 0 0 7.873,19.761 L8.174,19.196 " +
+                "A0.4,0.4 0 0 0 8.013,18.646 A7.75,7.75 0 0 1 5.354,15.987 A0.4,0.4 0 0 0 4.804,15.826 " +
+                "L4.239,16.127 A0.4,0.4 0 0 0 4.081,16.663 Z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+        addPath(
+            pathData = addPathNodes(
+                "M9.698,20.897 A9.19,9.19 0 0 0 14.302,20.897 A0.4,0.4 0 0 0 14.570,20.406 L14.383,19.794 " +
+                "A0.4,0.4 0 0 0 13.881,19.518 A7.75,7.75 0 0 1 10.119,19.518 A0.4,0.4 0 0 0 9.617,19.794 " +
+                "L9.430,20.406 A0.4,0.4 0 0 0 9.698,20.897 Z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+        addPath(
+            pathData = addPathNodes(
+                "M16.663,19.919 A9.19,9.19 0 0 0 19.919,16.663 A0.4,0.4 0 0 0 19.761,16.127 L19.196,15.826 " +
+                "A0.4,0.4 0 0 0 18.646,15.987 A7.75,7.75 0 0 1 15.987,18.646 A0.4,0.4 0 0 0 15.826,19.196 " +
+                "L16.127,19.761 A0.4,0.4 0 0 0 16.663,19.919 Z",
             ),
             fill = SolidColor(Color.Black),
         )
@@ -1466,7 +1546,7 @@ internal fun TransferModeBar(
                     contentDescription = "网页互传",
                 ),
                 GlassNavigationItem(
-                    icon = MiuixIcons.Symbol.Wlan.toImageVector(),
+                    icon = LocalSendNavIcon,
                     label = "LocalSend",
                     contentDescription = "LocalSend 传输",
                 ),
@@ -1501,7 +1581,7 @@ internal fun TransferModeBar(
             NavigationBarItem(
                 selected = selected == 2,
                 onClick = { onSelectIndex(2) },
-                icon = MiuixIcons.Symbol.Wlan.toImageVector(),
+                icon = LocalSendNavIcon,
                 label = "LocalSend",
             )
             NavigationBarItem(
