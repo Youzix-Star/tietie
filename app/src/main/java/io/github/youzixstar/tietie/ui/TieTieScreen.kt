@@ -1261,6 +1261,7 @@ private fun TieTieMainScreen(
                             scrollBehavior = scrollBehavior,
                             innerPadding = innerPadding,
                             webState = web,
+                            backdrop = contentBackdrop,
                             onShowClearDialog = { showClearDialog = true },
                             onOpenFile = onOpenFile,
                             onShareFile = onShareFile,

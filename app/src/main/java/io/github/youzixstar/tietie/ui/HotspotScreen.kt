@@ -247,7 +247,7 @@ internal fun HotspotHostPage(
         item(key = "hint") {
             HotspotHintCard(
                 lines = listOf(
-                    "对方进入「连热点」点「去贴」碰一下本机，即可自动连热点并打开网页互传。",
+                    "对方可扫上方二维码连热点并打开网页，或进入「连热点」点「去贴」碰一下本机自动连网。",
                     "网页互传页可同时接收对方上传的文件；本地热点不走移动流量。",
                 ),
             )
@@ -437,6 +437,23 @@ private fun HotspotCredentialCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(text = "热点信息（点按复制）", style = MiuixTheme.textStyles.subtitle, color = colors.onSurface)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                QrTile(
+                    label = "扫码连热点",
+                    content = wifiQrContent(ssid, passphrase),
+                    modifier = Modifier.weight(1f),
+                )
+                if (url.isNotEmpty()) {
+                    QrTile(
+                        label = "扫码开网页",
+                        content = url,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
             CredentialRow(label = "Wi-Fi 名称", value = ssid, onClick = { onCopy(ssid) })
             if (passphrase.isNotEmpty()) {
                 CredentialRow(label = "Wi-Fi 密码", value = passphrase, onClick = { onCopy(passphrase) })
@@ -445,11 +462,28 @@ private fun HotspotCredentialCard(
                 CredentialRow(label = "网页地址", value = url, onClick = { onCopy(url) })
             }
             Text(
-                text = if (peerTapped) "对方已取走配置，正在等待网页访问。" else "未装 App 的设备也可手动连此 Wi-Fi 后打开网页地址。",
+                text = if (peerTapped) "对方已取走配置，正在等待网页访问。" else "没装 App 的设备可扫码连热点后打开网页地址。",
                 style = MiuixTheme.textStyles.footnote1,
                 color = colors.onSurfaceSecondary,
             )
         }
+    }
+}
+
+@Composable
+private fun QrTile(label: String, content: String, modifier: Modifier = Modifier) {
+    val colors = MiuixTheme.colorScheme
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        ShareQr(content = content, qrSize = 116.dp)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote1,
+            color = colors.onSurfaceSecondary,
+        )
     }
 }
 
@@ -487,6 +521,11 @@ private fun HotspotOpenUrlCard(url: String, onOpen: () -> Unit, onCopy: (String)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(text = "网页互传已就绪", style = MiuixTheme.textStyles.subtitle, color = colors.onSurface)
+            ShareQr(
+                content = url,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                qrSize = 148.dp,
+            )
             Text(text = url, style = MiuixTheme.textStyles.body2, color = colors.primary)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(

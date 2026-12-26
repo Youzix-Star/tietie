@@ -25,6 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +53,8 @@ import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Computer
@@ -86,6 +91,7 @@ internal fun WebSendPage(
     val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
     val web = webState
+    var enlargedUrl by remember { mutableStateOf<String?>(null) }
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -105,6 +111,11 @@ internal fun WebSendPage(
         }
         item(key = "address") {
             WebAddressCard(web, onCopyUrl)
+        }
+        if (web.running && web.urls.isNotEmpty()) {
+            item(key = "qr") {
+                WebQrCard(url = web.urls.first(), onEnlarge = { enlargedUrl = web.urls.first() })
+            }
         }
         if (web.running || web.transferTotal > 0L) {
             item(key = "metrics") {
@@ -155,6 +166,9 @@ internal fun WebSendPage(
             )
         }
     }
+    enlargedUrl?.let { url ->
+        WebQrDialog(url = url, backdrop = backdrop, onDismiss = { enlargedUrl = null })
+    }
 }
 
 @Composable
@@ -164,6 +178,7 @@ internal fun WebReceivePage(
     scrollBehavior: ScrollBehavior,
     innerPadding: PaddingValues,
     webState: WebUiState,
+    backdrop: Backdrop?,
     onShowClearDialog: () -> Unit,
     onOpenFile: (HistoryEntry) -> Unit,
     onShareFile: (HistoryEntry) -> Unit,
@@ -172,6 +187,7 @@ internal fun WebReceivePage(
 ) {
     val colors = MiuixTheme.colorScheme
     val web = webState
+    var enlargedUrl by remember { mutableStateOf<String?>(null) }
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -191,6 +207,11 @@ internal fun WebReceivePage(
         }
         item(key = "address") {
             WebAddressCard(web, onCopyUrl)
+        }
+        if (web.running && web.urls.isNotEmpty()) {
+            item(key = "qr") {
+                WebQrCard(url = web.urls.first(), onEnlarge = { enlargedUrl = web.urls.first() })
+            }
         }
         if (web.elapsedMs > 0L || web.transferTotal > 0L) {
             item(key = "metrics") {
@@ -230,6 +251,78 @@ internal fun WebReceivePage(
                     onShareFile = onShareFile,
                     modifier = Modifier.animateItem(),
                 )
+            }
+        }
+    }
+    enlargedUrl?.let { url ->
+        WebQrDialog(url = url, backdrop = backdrop, onDismiss = { enlargedUrl = null })
+    }
+}
+
+@Composable
+private fun WebQrCard(url: String, onEnlarge: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ShareQr(
+                content = url,
+                modifier = Modifier.clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onEnlarge()
+                },
+                qrSize = 116.dp,
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "扫码打开网页",
+                    style = MiuixTheme.textStyles.subtitle,
+                    color = colors.onSurface,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "对方用相机扫码即可访问，无需输入地址。",
+                    style = MiuixTheme.textStyles.body2,
+                    color = colors.onSurfaceSecondary,
+                )
+                Spacer(Modifier.height(6.dp))
+                TextAction(
+                    text = "放大二维码",
+                    onClick = onEnlarge,
+                    color = colors.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WebQrDialog(url: String, backdrop: Backdrop?, onDismiss: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    GlassDialog(
+        show = true,
+        onDismissRequest = onDismiss,
+        backdrop = backdrop,
+        title = "扫码访问网页",
+        summary = url,
+        onDismissFinished = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            ShareQr(content = url, qrSize = 240.dp)
+            Spacer(Modifier.height(12.dp))
+            GlassDialogButton(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(text = "关闭", style = MiuixTheme.textStyles.button, color = colors.primary)
             }
         }
     }
