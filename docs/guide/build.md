@@ -75,7 +75,7 @@ app/src/main/java/io/github/youzixstar/tietie/
 ├── MainActivity.kt
 ├── Store.kt
 └── ...
-app/src/main/assets/web/index.html  # 网页互传的离线页面（MD2 / Material 3 Expressive 双设计）
+app/src/main/assets/web/index.html  # 网页互传的 Material Design 2 离线页面
 docs/             # VitePress 文档站（本页所在位置）
 ```
 
