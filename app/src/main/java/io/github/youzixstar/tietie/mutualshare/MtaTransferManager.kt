@@ -375,16 +375,19 @@ class MtaTransferManager(
             state = if (state.running) {
                 state.copy(devices = devices, selectedId = selected, discovering = true)
             } else {
+                val keepError = state.statusTone == StatusTone.DANGER && state.statusText.isNotEmpty()
                 state.copy(
                     devices = devices,
                     selectedId = selected,
                     discovering = true,
-                    statusText = if (devices.isEmpty()) {
+                    statusText = if (keepError) {
+                        state.statusText
+                    } else if (devices.isEmpty()) {
                         "正在搜索附近开启互传的设备…"
                     } else {
                         "发现 ${devices.size} 台附近设备"
                     },
-                    statusTone = StatusTone.NEUTRAL,
+                    statusTone = if (keepError) StatusTone.DANGER else StatusTone.NEUTRAL,
                 )
             }
             emit(state)
@@ -973,6 +976,7 @@ class MtaTransferManager(
             quietly { srv?.cancelByUser() }
             quietly { gatt?.close() }
             quietly { host?.stop() }
+            resumeScannerIfIdle()
             return
         }
         startSendTransfer()
@@ -1085,8 +1089,16 @@ class MtaTransferManager(
                     if (gen != sendGen || sendCancelled) return@Thread
                     identity ?: MtaTls.identity(identityDir).also { identity = it }
                 }
-                val btDevice = synchronized(lock) { scanner }?.deviceFor(target.bleAddress)
+                val sc = synchronized(lock) { scanner }
+                val btDevice = sc?.deviceFor(target.bleAddress)
                     ?: throw MtaTransferException("找不到这台蓝牙设备，请刷新后重试")
+                Logs.i(
+                    TAG,
+                    "send start target=${target.bleAddress} name=${target.name} size=${payload.size} text=${payload.isText}",
+                )
+                // Android 9 / EMUI often fails connectGatt (status 133) while a
+                // low-latency BLE scan is still running, so stop it first.
+                quietly { sc.pause() }
 
                 // Prepare payload (compute CRC first: the ZIP local header needs it up front)
                 var effectiveSize = payload.size
@@ -1113,7 +1125,11 @@ class MtaTransferManager(
                 if (isSendCancelled(gen)) return@Thread
 
                 // 1. BLE GATT: connect and read DeviceInfo
-                updateSendStatus(gen, "正在连接 ${target.name.ifBlank { "设备" }}…", StatusTone.ACCENT)
+                updateSendStatus(gen, "正在通过蓝牙连接 ${target.name.ifBlank { "设备" }}…", StatusTone.ACCENT)
+                try {
+                    Thread.sleep(600)
+                } catch (_: InterruptedException) {
+                }
                 val gattLatch = CountDownLatch(1)
                 val infoRef = AtomicReference<MtaDeviceInfo?>()
                 val gattErr = AtomicReference<String?>()
@@ -1133,7 +1149,7 @@ class MtaTransferManager(
                 gatt = gattClient
                 synchronized(lock) { if (gen == sendGen) activeGatt = gattClient }
                 gattClient.connect()
-                if (!gattLatch.await(25, TimeUnit.SECONDS)) throw MtaTransferException("连接蓝牙超时")
+                if (!gattLatch.await(45, TimeUnit.SECONDS)) throw MtaTransferException("连接蓝牙超时")
                 val deviceInfo = infoRef.get()
                     ?: throw MtaTransferException(gattErr.get() ?: "连接蓝牙失败")
                 if (isSendCancelled(gen)) return@Thread
@@ -1158,6 +1174,7 @@ class MtaTransferManager(
                 )
                 if (!hostLatch.await(20, TimeUnit.SECONDS)) throw MtaTransferException("建立热点超时")
                 val group = groupRef.get() ?: throw MtaTransferException(hostErr.get() ?: "建立热点失败")
+                Logs.i(TAG, "p2p group ready ssid=${group.ssid} freq=${group.freq} owner=${group.ownerAddress}")
                 if (isSendCancelled(gen)) return@Thread
 
                 // 3. HTTPS + WSS server
@@ -1210,6 +1227,7 @@ class MtaTransferManager(
                 }
                 if (!writeLatch.await(15, TimeUnit.SECONDS)) throw MtaTransferException("发送直连信息超时")
                 if (!writeOk.get()) throw MtaTransferException("发送直连信息失败")
+                Logs.i(TAG, "p2p info written port=$port")
                 if (isSendCancelled(gen)) return@Thread
 
                 val result = sendServer.awaitResult(SEND_TIMEOUT_MS)
@@ -1233,15 +1251,25 @@ class MtaTransferManager(
                 quietly { server?.close() }
                 quietly { gatt?.close() }
                 quietly { host?.stop() }
-                synchronized(lock) {
+                val shouldResume = synchronized(lock) {
                     if (gen == sendGen) {
                         activeServer = null
                         activeGatt = null
                         activeHost = null
                     }
+                    gen == sendGen && runtimeStarted && state.role == LanRole.SEND && !state.running
                 }
+                if (shouldResume) resumeScannerIfIdle()
             }
         }, "tietie-mta-send").apply { isDaemon = true }.start()
+    }
+
+    private fun resumeScannerIfIdle() {
+        val sc = synchronized(lock) {
+            if (!runtimeStarted || state.role != LanRole.SEND || state.running) return
+            scanner
+        }
+        quietly { sc?.resume() }
     }
 
     /** Reads the outgoing file once to obtain its CRC32 and actual byte length. */

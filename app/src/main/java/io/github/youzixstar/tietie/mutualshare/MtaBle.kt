@@ -500,8 +500,9 @@ data class MtaDevice(
 )
 
 /**
- * Minimal GATT client: connect, negotiate MTU, discover service 0x9955,
- * read DeviceInfo from CHAR_STATUS and write P2pInfo to CHAR_P2P.
+ * Minimal GATT client: connect (with retries for flaky Android 9 / EMUI
+ * stacks), negotiate MTU, discover service 0x9955, read DeviceInfo from
+ * CHAR_STATUS and write P2pInfo to CHAR_P2P.
  */
 internal class MtaGattClient(
     private val context: Context,
@@ -510,24 +511,52 @@ internal class MtaGattClient(
     private val onError: (String) -> Unit,
     private val log: (String) -> Unit = {},
 ) {
+    private companion object {
+        const val MAX_ATTEMPTS = 3
+        const val CONNECT_TIMEOUT_MS = 10_000L
+        const val RETRY_DELAY_MS = 700L
+        const val REQUESTED_MTU = 512
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
     private var gatt: BluetoothGatt? = null
     private var statusChar: BluetoothGattCharacteristic? = null
     private var p2pChar: BluetoothGattCharacteristic? = null
     private var mtu = 23
     private var servicesRequested = false
     private var infoDelivered = false
-    private var writeCallback: ((Boolean) -> Unit)? = null
+    private var failed = false
     private var closed = false
-    private val timeoutRunnable = Runnable {
-        if (!infoDelivered && !closed) {
-            onError("读取对方状态超时")
-            close()
+    private var attempt = 0
+    private var readAttempts = 0
+    @Volatile
+    private var writeCallback: ((Boolean) -> Unit)? = null
+    private var writeTimeout: Runnable? = null
+
+    private val connectTimeout = Runnable {
+        if (!infoDelivered && !failed && !closed) {
+            log("GATT 第 $attempt 次尝试超时")
+            retryOrFail("连接蓝牙超时")
         }
     }
 
     @SuppressLint("MissingPermission")
     fun connect() {
+        if (closed || infoDelivered) return
+        connectAttempt()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun connectAttempt() {
+        if (closed || infoDelivered || failed) return
+        attempt++
+        servicesRequested = false
+        readAttempts = 0
+        mtu = 23
+        statusChar = null
+        p2pChar = null
+        log("GATT 连接第 $attempt/$MAX_ATTEMPTS 次")
         try {
             gatt = if (Build.VERSION.SDK_INT >= 37) {
                 connectGattApi37(device)
@@ -535,15 +564,58 @@ internal class MtaGattClient(
                 @Suppress("DEPRECATION")
                 device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
             }
-            if (gatt == null) {
-                onError("无法连接蓝牙设备")
-                return
-            }
-            mainHandler.postDelayed(timeoutRunnable, 20_000)
         } catch (e: SecurityException) {
-            onError("缺少蓝牙连接权限")
+            fail("缺少蓝牙连接权限")
+            return
         } catch (e: Exception) {
-            onError("连接蓝牙失败：${e.message}")
+            log("connectGatt 异常: ${e.message}")
+            gatt = null
+        }
+        if (gatt == null) {
+            if (attempt < MAX_ATTEMPTS) {
+                mainHandler.postDelayed({ connectAttempt() }, RETRY_DELAY_MS)
+            } else {
+                fail("无法连接蓝牙设备")
+            }
+            return
+        }
+        mainHandler.postDelayed(connectTimeout, CONNECT_TIMEOUT_MS)
+    }
+
+    private fun retryOrFail(reason: String) {
+        if (closed || infoDelivered || failed) return
+        mainHandler.removeCallbacks(connectTimeout)
+        closeCurrentGatt()
+        if (attempt < MAX_ATTEMPTS) {
+            log("GATT 失败（$reason），${RETRY_DELAY_MS}ms 后重试")
+            mainHandler.postDelayed({ connectAttempt() }, RETRY_DELAY_MS)
+        } else {
+            fail(reason)
+        }
+    }
+
+    private fun fail(message: String) {
+        if (failed || infoDelivered) return
+        failed = true
+        mainHandler.removeCallbacksAndMessages(null)
+        writeCallback = null
+        closeCurrentGatt()
+        onError(message)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun closeCurrentGatt() {
+        val g = gatt
+        gatt = null
+        if (g != null) {
+            try {
+                g.disconnect()
+            } catch (_: Exception) {
+            }
+            try {
+                g.close()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -581,114 +653,194 @@ internal class MtaGattClient(
     fun writeP2p(json: String, onDone: (Boolean) -> Unit) {
         val g = gatt
         val characteristic = p2pChar
-        if (g == null || characteristic == null || closed) {
+        if (g == null || characteristic == null || closed || failed) {
             onDone(false)
             return
         }
         val bytes = json.toByteArray(Charsets.UTF_8)
         log("写入 P2pInfo（${bytes.size}B, mtu=$mtu）")
         writeCallback = onDone
+        val timeout = Runnable {
+            if (writeCallback != null) {
+                log("写入 P2pInfo 超时")
+                completeWrite(false)
+            }
+        }
+        writeTimeout = timeout
+        mainHandler.postDelayed(timeout, 10_000)
         try {
             val ok = writeCharacteristicBytes(characteristic, bytes)
             if (!ok) {
-                writeCallback = null
-                onDone(false)
-            } else {
+                log("写入 P2pInfo 首次失败，稍后重试")
                 mainHandler.postDelayed({
-                    val cb = writeCallback
-                    if (cb != null) {
-                        writeCallback = null
-                        cb(false)
+                    if (writeCallback != null && !closed && !failed) {
+                        val ok2 = try {
+                            writeCharacteristicBytes(characteristic, bytes)
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (!ok2) completeWrite(false)
                     }
-                }, 10_000)
+                }, 350)
             }
         } catch (e: SecurityException) {
             writeCallback = null
             onError("缺少蓝牙写入权限")
             onDone(false)
         } catch (e: Exception) {
-            writeCallback = null
             log("写入 P2pInfo 失败: ${e.message}")
+            writeCallback = null
             onDone(false)
         }
     }
 
+    private fun completeWrite(ok: Boolean) {
+        val cb = writeCallback
+        writeCallback = null
+        writeTimeout?.let { mainHandler.removeCallbacks(it) }
+        writeTimeout = null
+        cb?.invoke(ok)
+    }
+
     @SuppressLint("MissingPermission")
     private fun requestServices() {
-        if (servicesRequested || closed) return
-        servicesRequested = true
+        if (servicesRequested || closed || failed) return
         val g = gatt ?: return
+        servicesRequested = true
         try {
-            g.discoverServices()
-        } catch (_: Exception) {
+            val ok = g.discoverServices()
+            log("discoverServices -> $ok")
+            if (!ok) retryOrFail("无法发现蓝牙服务")
+        } catch (e: Exception) {
+            retryOrFail("无法发现蓝牙服务")
         }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun readDeviceInfo(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+        try {
+            val ok = g.readCharacteristic(characteristic)
+            log("readCharacteristic -> $ok")
+            if (!ok) {
+                if (readAttempts < 2) {
+                    readAttempts++
+                    mainHandler.postDelayed({
+                        if (!closed && !failed && !infoDelivered) readDeviceInfo(g, characteristic)
+                    }, 350)
+                } else {
+                    retryOrFail("读取对方状态失败")
+                }
+            }
+        } catch (e: Exception) {
+            retryOrFail("读取对方状态失败")
+        }
+    }
+
+    private fun onReadError(status: Int) {
+        if (infoDelivered || closed || failed) return
+        log("读取 DeviceInfo 失败 status=$status")
+        if (readAttempts < 2) {
+            readAttempts++
+            mainHandler.postDelayed({
+                val g = gatt
+                val c = statusChar
+                if (g != null && c != null && !closed && !failed && !infoDelivered) {
+                    readDeviceInfo(g, c)
+                }
+            }, 350)
+        } else {
+            retryOrFail("读取对方状态失败（$status）")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     private fun handleReadValue(value: ByteArray?) {
-        if (infoDelivered) return
-        val text = String(value ?: ByteArray(0), Charsets.UTF_8)
+        if (infoDelivered || failed || closed) return
+        val bytes = value ?: ByteArray(0)
+        val text = String(bytes, Charsets.UTF_8)
         val info = MtaDeviceInfo.parse(text)
         if (info == null) {
-            log("DeviceInfo 解析失败: $text")
-            onError("对方设备状态无法解析")
-            close()
+            log("DeviceInfo 解析失败（${bytes.size}B, mtu=$mtu）: $text")
+            if (readAttempts < 2) {
+                readAttempts++
+                mainHandler.postDelayed({
+                    val g = gatt
+                    val c = statusChar
+                    if (g != null && c != null && !closed && !failed && !infoDelivered) {
+                        try {
+                            val ok = g.requestMtu(REQUESTED_MTU)
+                            log("重试 MTU $REQUESTED_MTU -> $ok")
+                        } catch (_: Exception) {
+                        }
+                        readDeviceInfo(g, c)
+                    }
+                }, 350)
+                return
+            }
+            fail("对方设备状态无法解析")
             return
         }
         infoDelivered = true
-        mainHandler.removeCallbacks(timeoutRunnable)
-        log("读到 DeviceInfo mac=${info.mac} encrypted=${!info.key.isNullOrEmpty()}")
+        mainHandler.removeCallbacksAndMessages(null)
+        log("读到 DeviceInfo mac=${info.mac} encrypted=${!info.key.isNullOrEmpty()} mtu=$mtu")
         onDeviceInfo(info)
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-            if (newState == BluetoothGatt.STATE_CONNECTED) {
-                log("GATT 已连接，协商 MTU")
+            if (gatt !== this@MtaGattClient.gatt) return
+            log("GATT 状态 status=$status newState=$newState")
+            if (newState == BluetoothGatt.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                mainHandler.removeCallbacks(connectTimeout)
+                mainHandler.postDelayed(connectTimeout, CONNECT_TIMEOUT_MS)
+                var requested = false
                 try {
-                    if (!gatt.requestMtu(517)) requestServices()
-                    mainHandler.postDelayed({ requestServices() }, 1500)
+                    requested = gatt.requestMtu(REQUESTED_MTU)
                 } catch (_: Exception) {
-                    requestServices()
                 }
-            } else if (newState == BluetoothGatt.STATE_DISCONNECTED) {
-                if (!infoDelivered && !closed) {
-                    onError("蓝牙连接已断开")
-                    close()
+                log("请求 MTU $REQUESTED_MTU -> $requested")
+                if (!requested) requestServices()
+                mainHandler.postDelayed({
+                    if (!servicesRequested && !closed && !failed && !infoDelivered) requestServices()
+                }, 2000)
+            } else if (newState == BluetoothGatt.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
+                if (!infoDelivered && !closed && !failed) {
+                    val reason = if (status == BluetoothGatt.GATT_SUCCESS) {
+                        "蓝牙连接已断开"
+                    } else {
+                        "蓝牙连接失败（$status）"
+                    }
+                    retryOrFail(reason)
                 }
             }
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            if (gatt !== this@MtaGattClient.gatt) return
             this@MtaGattClient.mtu = mtu
-            log("MTU 协商结果=$mtu status=$status")
+            log("MTU=$mtu status=$status")
             requestServices()
         }
 
         @SuppressLint("MissingPermission")
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            if (gatt !== this@MtaGattClient.gatt) return
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                onError("蓝牙服务发现失败（$status）")
-                close()
+                retryOrFail("蓝牙服务发现失败（$status）")
                 return
             }
             val service = gatt.getService(UUID.fromString(Mta.GATT_SERVICE_UUID))
             val statusCharacteristic = service?.getCharacteristic(UUID.fromString(Mta.CHAR_STATUS_UUID))
             val p2pCharacteristic = service?.getCharacteristic(UUID.fromString(Mta.CHAR_P2P_UUID))
             if (service == null || statusCharacteristic == null || p2pCharacteristic == null) {
-                log("未找到互传 GATT 服务/特征")
-                onError("对方设备不支持互传服务")
-                close()
+                log("未找到互传 GATT 服务/特征 services=${gatt.services?.map { it.uuid }}")
+                fail("对方设备不支持互传服务")
                 return
             }
             statusChar = statusCharacteristic
             p2pChar = p2pCharacteristic
-            try {
-                gatt.readCharacteristic(statusCharacteristic)
-            } catch (_: Exception) {
-                onError("读取对方状态失败")
-                close()
-            }
+            readDeviceInfo(gatt, statusCharacteristic)
         }
 
         override fun onCharacteristicRead(
@@ -697,10 +849,12 @@ internal class MtaGattClient(
             value: ByteArray,
             status: Int,
         ) {
+            if (gatt !== this@MtaGattClient.gatt) return
             if (Build.VERSION.SDK_INT >= 33) {
-                if (status == BluetoothGatt.GATT_SUCCESS) handleReadValue(value) else {
-                    onError("读取对方状态失败（$status）")
-                    close()
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    handleReadValue(value)
+                } else {
+                    onReadError(status)
                 }
             }
         }
@@ -711,13 +865,13 @@ internal class MtaGattClient(
             characteristic: BluetoothGattCharacteristic,
             status: Int,
         ) {
+            if (gatt !== this@MtaGattClient.gatt) return
             if (Build.VERSION.SDK_INT < 33) {
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     @Suppress("DEPRECATION")
                     handleReadValue(characteristic.value)
                 } else {
-                    onError("读取对方状态失败（$status）")
-                    close()
+                    onReadError(status)
                 }
             }
         }
@@ -727,10 +881,9 @@ internal class MtaGattClient(
             characteristic: BluetoothGattCharacteristic,
             status: Int,
         ) {
-            val cb = writeCallback
-            writeCallback = null
+            if (gatt !== this@MtaGattClient.gatt) return
             log("P2pInfo 写入结果 status=$status")
-            cb?.invoke(status == BluetoothGatt.GATT_SUCCESS)
+            completeWrite(status == BluetoothGatt.GATT_SUCCESS)
         }
     }
 
@@ -738,16 +891,10 @@ internal class MtaGattClient(
     fun close() {
         if (closed) return
         closed = true
-        mainHandler.removeCallbacks(timeoutRunnable)
-        try {
-            gatt?.disconnect()
-        } catch (_: Exception) {
-        }
-        try {
-            gatt?.close()
-        } catch (_: Exception) {
-        }
-        gatt = null
+        mainHandler.removeCallbacksAndMessages(null)
+        writeCallback = null
+        writeTimeout = null
+        closeCurrentGatt()
     }
 }
 

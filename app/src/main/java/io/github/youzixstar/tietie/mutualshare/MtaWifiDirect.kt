@@ -63,22 +63,52 @@ internal class MtaP2pHost(
             manager = mgr
             channel = ch
             active = true
-            mgr.createGroup(ch, object : WifiP2pManager.ActionListener {
-                override fun onSuccess() {
-                    log("Wi-Fi Direct 建组成功，读取分组信息")
-                    pollGroup(onReady, onError, SystemClock.elapsedRealtime() + 15_000)
-                }
-
-                override fun onFailure(reason: Int) {
-                    active = false
-                    onError("建立热点失败：${reasonText(reason)}")
-                }
-            })
+            createGroupWithRetry(mgr, ch, onReady, onError, retried = false)
         } catch (e: SecurityException) {
             onError("缺少附近 Wi-Fi 设备权限")
         } catch (e: Exception) {
             onError("建立热点失败：${e.message ?: "未知错误"}")
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun createGroupWithRetry(
+        mgr: WifiP2pManager,
+        ch: WifiP2pManager.Channel,
+        onReady: (MtaP2pGroup) -> Unit,
+        onError: (String) -> Unit,
+        retried: Boolean,
+    ) {
+        mgr.createGroup(ch, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() {
+                log("Wi-Fi Direct 建组成功，读取分组信息")
+                pollGroup(onReady, onError, SystemClock.elapsedRealtime() + 15_000)
+            }
+
+            override fun onFailure(reason: Int) {
+                if (!retried && active && (reason == WifiP2pManager.BUSY || reason == WifiP2pManager.ERROR)) {
+                    log("建组失败（${reasonText(reason)}），清理旧分组后重试")
+                    try {
+                        mgr.removeGroup(ch, object : WifiP2pManager.ActionListener {
+                            override fun onSuccess() = retryLater()
+                            override fun onFailure(r: Int) = retryLater()
+                        })
+                    } catch (_: Exception) {
+                        retryLater()
+                    }
+                } else {
+                    active = false
+                    onError("建立热点失败：${reasonText(reason)}")
+                }
+            }
+
+            private fun retryLater() {
+                if (!active) return
+                mainHandler.postDelayed({
+                    if (active) createGroupWithRetry(mgr, ch, onReady, onError, retried = true)
+                }, 600)
+            }
+        })
     }
 
     @SuppressLint("MissingPermission")
