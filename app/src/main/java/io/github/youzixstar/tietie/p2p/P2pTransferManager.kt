@@ -1,7 +1,10 @@
 package io.github.youzixstar.tietie.p2p
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.wifi.WifiManager
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pManager
@@ -10,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import io.github.youzixstar.tietie.LanDevice
 import io.github.youzixstar.tietie.LanRole
@@ -76,7 +80,8 @@ class P2pTransferManager(
         const val RATE_SAMPLE_MS = 200L
         const val CONNECT_TIMEOUT_MS = 35_000L
         const val PEER_POLL_MS = 1200L
-        const val REDISCOVER_MS = 8_000L
+        const val REDISCOVER_MS = 12_000L
+        const val EMPTY_PEERS_CLEAR_MS = 6_000L
     }
 
     private val lock = Any()
@@ -105,6 +110,39 @@ class P2pTransferManager(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var p2pManager: WifiP2pManager? = null
     private var p2pChannel: WifiP2pManager.Channel? = null
+    private var receiverRegistered = false
+    private var lastDiscoverAt = 0L
+    private var emptyPeersSince = 0L
+
+    private val p2pReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            when (intent?.action) {
+                WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> {
+                    Logs.i(TAG, "broadcast: peers changed")
+                    requestPeersOnce()
+                }
+                WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> {
+                    Logs.i(TAG, "broadcast: connection changed")
+                }
+                WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION -> {
+                    val wifiState = intent.getIntExtra(WifiP2pManager.EXTRA_WIFI_STATE, -1)
+                    Logs.i(TAG, "broadcast: p2p state=$wifiState")
+                }
+                WifiP2pManager.WIFI_P2P_THIS_DEVICE_CHANGED_ACTION -> {
+                    val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(
+                            WifiP2pManager.EXTRA_WIFI_P2P_DEVICE,
+                            android.net.wifi.p2p.WifiP2pDevice::class.java,
+                        )
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(WifiP2pManager.EXTRA_WIFI_P2P_DEVICE)
+                    }
+                    Logs.i(TAG, "broadcast: this device name=${device?.deviceName} status=${device?.status}")
+                }
+            }
+        }
+    }
 
     private val executor: ExecutorService = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "tietie-p2p").apply { isDaemon = true }
@@ -156,10 +194,23 @@ class P2pTransferManager(
     // ------------------------------------------------------------------ lifecycle
 
     fun setTabActive(active: Boolean) {
-        synchronized(lock) { tabActive = active }
+        val changed = synchronized(lock) {
+            if (tabActive == active) {
+                false
+            } else {
+                tabActive = active
+                true
+            }
+        }
+        if (!changed) return
         if (active) {
-            if (foreground && synchronized(lock) { state.role } == LanRole.SEND) startDiscovery()
+            ensureP2p()
+            registerP2pReceiver()
+            if (foreground && synchronized(lock) { state.role } == LanRole.SEND) {
+                startDiscovery(clear = false)
+            }
         } else {
+            unregisterP2pReceiver()
             stopAll()
         }
     }
@@ -171,7 +222,7 @@ class P2pTransferManager(
 
     fun onResume() {
         synchronized(lock) { foreground = true }
-        if (tabActive && synchronized(lock) { state.role } == LanRole.SEND) startDiscovery()
+        if (tabActive && synchronized(lock) { state.role } == LanRole.SEND) startDiscovery(clear = false)
     }
 
     fun stop() {
@@ -179,6 +230,7 @@ class P2pTransferManager(
             tabActive = false
             foreground = false
         }
+        unregisterP2pReceiver()
         stopAll()
     }
 
@@ -227,7 +279,7 @@ class P2pTransferManager(
             emit(state)
         }
         mainHandler.removeCallbacks(pollPeersRunnable)
-        mainHandler.removeCallbacks(rediscoverRunnable)
+        stopPeerDiscovery()
         quietly { oldConn?.disconnect() }
         quietly { oldServer?.cancelActiveSession() }
         quietly { oldServer?.stop() }
@@ -292,7 +344,54 @@ class P2pTransferManager(
 
     // ------------------------------------------------------------------ discovery (send role)
 
-    private fun startDiscovery() {
+    private fun registerP2pReceiver() {
+        if (receiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
+            addAction(WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION)
+            addAction(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)
+            addAction(WifiP2pManager.WIFI_P2P_THIS_DEVICE_CHANGED_ACTION)
+        }
+        try {
+            ContextCompat.registerReceiver(
+                context.applicationContext,
+                p2pReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            receiverRegistered = true
+            Logs.i(TAG, "p2p receiver registered")
+        } catch (e: Exception) {
+            Logs.w(TAG, "register receiver failed: ${e.message}")
+        }
+    }
+
+    private fun unregisterP2pReceiver() {
+        if (!receiverRegistered) return
+        try {
+            context.applicationContext.unregisterReceiver(p2pReceiver)
+        } catch (_: Exception) {
+        }
+        receiverRegistered = false
+    }
+
+    private fun stopPeerDiscovery() {
+        mainHandler.removeCallbacks(pollPeersRunnable)
+        val mgr = p2pManager
+        val ch = p2pChannel
+        if (mgr != null && ch != null) {
+            try {
+                mgr.stopPeerDiscovery(ch, null)
+            } catch (_: Exception) {
+            }
+        }
+        synchronized(lock) {
+            lastDiscoverAt = 0L
+            emptyPeersSince = 0L
+        }
+    }
+
+    private fun startDiscovery(clear: Boolean = true) {
         val mgr = ensureP2p() ?: return
         val ch = p2pChannel ?: return
         synchronized(lock) {
@@ -308,26 +407,36 @@ class P2pTransferManager(
                 emit(state)
                 return
             }
-            deviceMap.clear()
-            state = state.copy(
-                discovering = true,
-                devices = emptyList(),
-                selectedId = null,
-                localAlias = alias,
-                statusText = "正在搜索附近设备…",
-                statusTone = StatusTone.NEUTRAL,
-            )
+            if (clear) {
+                deviceMap.clear()
+                state = state.copy(
+                    discovering = true,
+                    devices = emptyList(),
+                    selectedId = null,
+                    localAlias = alias,
+                    statusText = "正在搜索附近设备…",
+                    statusTone = StatusTone.NEUTRAL,
+                )
+            } else {
+                state = state.copy(
+                    discovering = true,
+                    localAlias = alias,
+                    statusText = if (state.devices.isEmpty()) "正在搜索附近设备…" else state.statusText,
+                    statusTone = if (state.devices.isEmpty()) StatusTone.NEUTRAL else state.statusTone,
+                )
+            }
+            emptyPeersSince = 0L
             emit(state)
         }
+        Logs.i(TAG, "startDiscovery clear=$clear")
         discoverPeers(mgr, ch)
         mainHandler.removeCallbacks(pollPeersRunnable)
         mainHandler.post(pollPeersRunnable)
-        mainHandler.removeCallbacks(rediscoverRunnable)
-        mainHandler.postDelayed(rediscoverRunnable, REDISCOVER_MS)
     }
 
     @SuppressLint("MissingPermission")
     private fun discoverPeers(mgr: WifiP2pManager, ch: WifiP2pManager.Channel) {
+        synchronized(lock) { lastDiscoverAt = SystemClock.elapsedRealtime() }
         try {
             mgr.discoverPeers(ch, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
@@ -361,16 +470,82 @@ class P2pTransferManager(
         }
     }
 
-    private val rediscoverRunnable = object : Runnable {
-        override fun run() {
-            val active = synchronized(lock) {
-                tabActive && foreground && state.role == LanRole.SEND && !state.running && state.discovering
+    private fun requestPeersOnce() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { requestPeersOnce() }
+            return
+        }
+        val mgr = p2pManager
+        val ch = p2pChannel
+        if (mgr == null || ch == null) return
+        try {
+            @Suppress("DEPRECATION")
+            mgr.requestPeers(ch) { peerList ->
+                val peers = peerList?.deviceList.orEmpty()
+                val now = SystemClock.elapsedRealtime()
+                synchronized(lock) {
+                    if (!tabActive || !foreground || state.role != LanRole.SEND || state.running) {
+                        return@requestPeers
+                    }
+                    val next = LinkedHashMap<String, LanDevice>()
+                    for (peer in peers) {
+                        val address = peer.deviceAddress ?: continue
+                        if (address.isBlank()) continue
+                        val name = peer.deviceName?.trim().orEmpty().ifEmpty { "Android 设备" }
+                        next[address] = LanDevice(
+                            id = address,
+                            alias = name,
+                            model = "Wi-Fi Direct",
+                            deviceType = "mobile",
+                            ip = "",
+                            port = 0,
+                            protocol = "http",
+                        )
+                    }
+                    if (next.isNotEmpty()) {
+                        emptyPeersSince = 0L
+                        if (next != deviceMap) {
+                            deviceMap.clear()
+                            deviceMap.putAll(next)
+                            Logs.i(
+                                TAG,
+                                "peers found n=${next.size}: " +
+                                    next.values.joinToString { "${it.alias}@${it.id}" },
+                            )
+                        }
+                    } else if (deviceMap.isNotEmpty()) {
+                        if (emptyPeersSince == 0L) {
+                            emptyPeersSince = now
+                        } else if (now - emptyPeersSince >= EMPTY_PEERS_CLEAR_MS) {
+                            Logs.i(TAG, "peers lost, clearing device list")
+                            deviceMap.clear()
+                            emptyPeersSince = 0L
+                        }
+                    }
+                    val devices = deviceMap.values.toList()
+                    var selected = state.selectedId?.takeIf { id -> devices.any { it.id == id } }
+                    if (selected == null && devices.size == 1) {
+                        selected = devices.first().id
+                        Logs.i(TAG, "auto-selected only peer ${devices.first().alias}@$selected")
+                    }
+                    if (devices != state.devices || selected != state.selectedId) {
+                        state = state.copy(devices = devices, selectedId = selected)
+                        emit(state)
+                    }
+                }
             }
-            if (!active) return
-            val mgr = p2pManager
-            val ch = p2pChannel
-            if (mgr != null && ch != null) discoverPeers(mgr, ch)
-            mainHandler.postDelayed(this, REDISCOVER_MS)
+        } catch (e: SecurityException) {
+            Logs.w(TAG, "requestPeers SecurityException")
+            synchronized(lock) {
+                state = state.copy(
+                    discovering = false,
+                    statusText = "缺少附近 Wi-Fi 设备权限",
+                    statusTone = StatusTone.DANGER,
+                )
+                emit(state)
+            }
+        } catch (_: Exception) {
+            // Keep polling; transient framework errors are common while scanning.
         }
     }
 
@@ -384,52 +559,14 @@ class P2pTransferManager(
             val ch = p2pChannel
             if (mgr == null || ch == null) return
             mainHandler.postDelayed(this, PEER_POLL_MS)
-            try {
-                @Suppress("DEPRECATION")
-                mgr.requestPeers(ch) { peerList ->
-                    val peers = peerList?.deviceList.orEmpty()
-                    synchronized(lock) {
-                        if (!tabActive || !foreground || state.role != LanRole.SEND || state.running) {
-                            return@requestPeers
-                        }
-                        val next = LinkedHashMap<String, LanDevice>()
-                        for (peer in peers) {
-                            val address = peer.deviceAddress ?: continue
-                            if (address.isBlank()) continue
-                            val name = peer.deviceName?.trim().orEmpty().ifEmpty { "Android 设备" }
-                            next[address] = LanDevice(
-                                id = address,
-                                alias = name,
-                                model = "Wi-Fi Direct",
-                                deviceType = "mobile",
-                                ip = "",
-                                port = 0,
-                                protocol = "http",
-                            )
-                        }
-                        if (peers.isNotEmpty()) {
-                            deviceMap.clear()
-                            deviceMap.putAll(next)
-                        }
-                        val devices = deviceMap.values.toList()
-                        val selected = state.selectedId?.takeIf { id -> devices.any { it.id == id } }
-                        if (devices != state.devices || selected != state.selectedId) {
-                            state = state.copy(devices = devices, selectedId = selected)
-                            emit(state)
-                        }
-                    }
-                }
-            } catch (_: SecurityException) {
-                synchronized(lock) {
-                    state = state.copy(
-                        discovering = false,
-                        statusText = "缺少附近 Wi-Fi 设备权限",
-                        statusTone = StatusTone.DANGER,
-                    )
-                    emit(state)
-                }
-            } catch (_: Exception) {
-                // Keep polling; transient framework errors are common while scanning.
+            requestPeersOnce()
+            val now = SystemClock.elapsedRealtime()
+            val shouldRediscover = synchronized(lock) {
+                active && state.devices.isEmpty() && now - lastDiscoverAt >= REDISCOVER_MS
+            }
+            if (shouldRediscover) {
+                Logs.i(TAG, "rediscover peers (no devices after ${now - lastDiscoverAt}ms)")
+                discoverPeers(mgr, ch)
             }
         }
     }
@@ -474,6 +611,9 @@ class P2pTransferManager(
             emit(state)
             startScan = role == LanRole.SEND && tabActive && foreground
         }
+        if (role != LanRole.SEND) {
+            stopPeerDiscovery()
+        }
         if (needStop) {
             var oldServer: LocalSendServer? = null
             var oldHost: MtaP2pHost? = null
@@ -517,7 +657,7 @@ class P2pTransferManager(
         val active = synchronized(lock) {
             tabActive && foreground && state.role == LanRole.SEND && !state.running
         }
-        if (active) startDiscovery()
+        if (active) startDiscovery(clear = true)
     }
 
     fun permissionDenied() {
@@ -643,6 +783,7 @@ class P2pTransferManager(
                         gen == receiveGen && state.running && state.role == LanRole.RECEIVE
                     }
                     if (!stillActive) return@post
+                    stopPeerDiscovery()
                     val p2pHost = MtaP2pHost(context.applicationContext) { msg -> Logs.i(TAG, msg) }
                     synchronized(lock) {
                         if (gen == receiveGen && state.running) {
@@ -652,13 +793,14 @@ class P2pTransferManager(
                             return@synchronized
                         }
                     }
+                    Logs.i(TAG, "createGroup requested")
                     p2pHost.createGroup(
                         onReady = { group ->
-                            Logs.i(TAG, "group ready ssid=${group.ssid}")
+                            Logs.i(TAG, "group ready ssid=${group.ssid} freq=${group.freq} owner=${group.ownerAddress}")
                             synchronized(lock) {
                                 if (gen == receiveGen && state.running && state.role == LanRole.RECEIVE) {
                                     state = state.copy(
-                                        statusText = "等待对方连接…",
+                                        statusText = "等待对方连接…（请让对方在「发送」页选择本机）",
                                         statusTone = StatusTone.ACCENT,
                                         localAlias = alias,
                                     )
@@ -747,6 +889,9 @@ class P2pTransferManager(
         if (cancelling) {
             quietly { oldConn?.disconnect() }
             removeSenderGroup()
+            if (synchronized(lock) { tabActive && foreground && state.role == LanRole.SEND }) {
+                mainHandler.postDelayed({ startDiscovery(clear = false) }, 350)
+            }
             return
         }
         startSend()
@@ -760,7 +905,8 @@ class P2pTransferManager(
             if (state.running || state.role != LanRole.SEND) return
             selected = state.selectedId?.let { deviceMap[it] }
             if (selected == null) {
-                state = state.copy(statusText = "先选择设备", statusTone = StatusTone.DANGER)
+                Logs.i(TAG, "send pressed without selected device (devices=${state.devices.size})")
+                state = state.copy(statusText = "请先在上方列表选择对方设备", statusTone = StatusTone.DANGER)
                 emit(state)
                 return
             }
@@ -805,8 +951,7 @@ class P2pTransferManager(
         }
         val device = selected ?: return
         val data = payload ?: return
-        mainHandler.removeCallbacks(pollPeersRunnable)
-        mainHandler.removeCallbacks(rediscoverRunnable)
+        stopPeerDiscovery()
         val cached = synchronized(lock) {
             connectedAddress == device.id && groupOwnerAddress != null
         }
@@ -839,6 +984,7 @@ class P2pTransferManager(
         val deadline = SystemClock.elapsedRealtime() + CONNECT_TIMEOUT_MS
         var connectAttempted = false
         var connected = false
+        var lastFormed = -1
 
         fun active(): Boolean = synchronized(lock) {
             gen == sendGen && state.running && !sendCancelled
@@ -855,6 +1001,15 @@ class P2pTransferManager(
                 @Suppress("DEPRECATION")
                 mgr.requestConnectionInfo(ch) { info ->
                     if (!active() || connected) return@requestConnectionInfo
+                    val formed = if (info != null && info.groupFormed) 1 else 0
+                    if (formed != lastFormed) {
+                        lastFormed = formed
+                        Logs.i(
+                            TAG,
+                            "connection info formed=$formed isGO=${info?.isGroupOwner} " +
+                                "owner=${info?.groupOwnerAddress?.hostAddress}",
+                        )
+                    }
                     if (info != null && info.groupFormed) {
                         val owner = info.groupOwnerAddress?.hostAddress
                         if (info.isGroupOwner) {
@@ -1151,13 +1306,7 @@ class P2pTransferManager(
             emit(state)
         }
         // Resume peer polling so the next transfer can pick another device.
-        if (tabActive && foreground) {
-            synchronized(lock) { state = state.copy(discovering = true) }
-            mainHandler.removeCallbacks(pollPeersRunnable)
-            mainHandler.post(pollPeersRunnable)
-            mainHandler.removeCallbacks(rediscoverRunnable)
-            mainHandler.postDelayed(rediscoverRunnable, REDISCOVER_MS)
-        }
+        resumeDiscoveryAfterSend(rediscover = false)
     }
 
     private fun finishSendError(gen: Int, message: String) {
@@ -1184,12 +1333,25 @@ class P2pTransferManager(
             emit(state)
         }
         removeSenderGroup()
-        if (tabActive && foreground) {
-            mainHandler.removeCallbacks(pollPeersRunnable)
-            mainHandler.post(pollPeersRunnable)
-            mainHandler.removeCallbacks(rediscoverRunnable)
-            mainHandler.postDelayed(rediscoverRunnable, REDISCOVER_MS)
+        resumeDiscoveryAfterSend(rediscover = true)
+    }
+
+    private fun resumeDiscoveryAfterSend(rediscover: Boolean) {
+        if (!synchronized(lock) { tabActive && foreground && state.role == LanRole.SEND }) return
+        synchronized(lock) {
+            state = state.copy(discovering = true)
+            emptyPeersSince = 0L
         }
+        if (rediscover) {
+            val mgr = p2pManager
+            val ch = p2pChannel
+            if (mgr != null && ch != null) {
+                Logs.i(TAG, "resume discovery after send")
+                discoverPeers(mgr, ch)
+            }
+        }
+        mainHandler.removeCallbacks(pollPeersRunnable)
+        mainHandler.post(pollPeersRunnable)
     }
 
     private fun prepareErrorMessage(code: Int): String = when (code) {

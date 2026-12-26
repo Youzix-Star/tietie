@@ -110,10 +110,10 @@ internal val MtaPageLabels = LanPageLabels(
 
 internal val P2pPageLabels = LanPageLabels(
     statusTitle = "Wi-Fi Direct",
-    emptySearching = "正在搜索附近设备…",
-    emptyHint = "未发现设备，请确认对方已打开「Wi-Fi Direct · 接收」",
+    emptySearching = "正在搜索附近设备…（请让对方停留在「接收」页）",
+    emptyHint = "未发现设备：请让对方切到「接收」并点底部「接收」，本机保持在此页等待 10 秒左右",
     localTitle = "本机设备名",
-    localHint = "开启接收后会建立直连热点（可能断开当前 Wi-Fi），对方在「发送」页选择本机即可。",
+    localHint = "点底部「接收」建立直连热点并保持在本页，对方在「发送」页选择本机即可；双方不要同时点「接收」。",
 )
 
 @Composable
