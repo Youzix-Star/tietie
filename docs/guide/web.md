@@ -19,7 +19,7 @@ title: 网页互传（HTTP Server）
 
 - 默认端口 `8080`，占用时自动顺延。
 - 服务运行中显示地址二维码，点按可放大，方便对面手机扫码。
-- 网页完全离线内置：Material Design 2 浅蓝色风格（MD2 Blue 700），内联 Material Design Icons，字体优先思源黑体 / Noto Sans SC。
+- 网页完全离线内置，提供两套设计：默认 Material Design 2 浅蓝色风格，点顶栏调色板按钮可切换为 Material 3 Expressive（大圆角、药丸按钮、弹性动效，支持深浅色）；选择保存在浏览器本地，也可用 `?theme=m3e` / `?theme=md2` 临时指定。图标内联 Material Design Icons，字体优先思源黑体 / Noto Sans SC。
 - 仅在局域网通信；离开「网页」页或切到后台自动停止。
 - 明文 HTTP、无鉴权：同一 Wi-Fi 下知道地址的人都能访问，仅在可信网络开启，用完及时停止。
 
