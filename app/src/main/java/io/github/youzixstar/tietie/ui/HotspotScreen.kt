@@ -1,5 +1,9 @@
 package io.github.youzixstar.tietie.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -24,17 +28,23 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import io.github.youzixstar.tietie.HotspotRole
 import io.github.youzixstar.tietie.HotspotUiState
 import io.github.youzixstar.tietie.OutboxMode
@@ -56,6 +66,7 @@ import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Scan
 import top.yukonga.miuix.kmp.icon.symbol.Wlan
 import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -69,6 +80,7 @@ class HotspotActions(
     val onCancelJoin: () -> Unit,
     val onOpenJoinedUrl: () -> Unit,
     val onOpenWifiSettings: () -> Unit,
+    val onScanResult: (String) -> Unit,
     val onCopy: (String) -> Unit,
     val onAcceptPendingInvite: () -> Unit,
     val onDismissPendingInvite: () -> Unit,
@@ -197,6 +209,7 @@ internal fun HotspotHostPage(
                 HotspotCredentialCard(
                     ssid = hotspot.ssid,
                     passphrase = hotspot.passphrase,
+                    securityLabel = hotspot.securityLabel,
                     url = web.urls.firstOrNull() ?: hotspot.url,
                     peerTapped = hotspot.peerTapped,
                     onCopy = hotspotActions.onCopy,
@@ -247,7 +260,7 @@ internal fun HotspotHostPage(
         item(key = "hint") {
             HotspotHintCard(
                 lines = listOf(
-                    "对方可扫上方二维码连热点并打开网页，或进入「连热点」点「去贴」碰一下本机自动连网。",
+                    "对方可在「连热点」页点「扫一扫」扫上方「扫码连热点」二维码，自动连热点并打开网页；也可点「去贴」碰一下本机。",
                     "网页互传页可同时接收对方上传的文件；本地热点不走移动流量。",
                 ),
             )
@@ -261,9 +274,24 @@ internal fun HotspotJoinPage(
     listState: LazyListState,
     scrollBehavior: ScrollBehavior,
     innerPadding: PaddingValues,
+    backdrop: Backdrop? = null,
     hotspotActions: HotspotActions,
 ) {
     val hotspot = state.hotspot
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    var scanOpen by remember { mutableStateOf(false) }
+    var scanMessage by remember { mutableStateOf<String?>(null) }
+    val cameraPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            scanMessage = null
+            scanOpen = true
+        } else {
+            scanMessage = "需要相机权限才能扫码，请在系统设置中允许"
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -286,6 +314,105 @@ internal fun HotspotJoinPage(
                 progressText = "",
                 showProgress = false,
             )
+        }
+        item(key = "scan") {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 24.dp,
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = MiuixIcons.Symbol.Scan.toImageVector(),
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                            tint = MiuixTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "扫一扫",
+                                style = MiuixTheme.textStyles.subtitle,
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "扫描对方「扫码连热点」二维码，自动连上 Wi-Fi 并打开网页",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MiuixTheme.colorScheme.primary)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val granted = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.CAMERA,
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (granted) {
+                                    scanMessage = null
+                                    scanOpen = true
+                                } else {
+                                    cameraPermission.launch(Manifest.permission.CAMERA)
+                                }
+                            }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "扫一扫",
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onPrimary,
+                        )
+                    }
+                    scanMessage?.let { message ->
+                        Text(
+                            text = message,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        }
+        if (hotspot.connected && hotspot.url.isEmpty()) {
+            item(key = "probe-retry") {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 24.dp,
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(text = "已连上热点", style = MiuixTheme.textStyles.subtitle)
+                        Text(
+                            text = "还没找到对方网页服务，可能对方网页刚启动，稍等片刻或点下方重试。",
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MiuixTheme.colorScheme.primary)
+                                .clickable { hotspotActions.onOpenJoinedUrl() }
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "重新查找网页",
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onPrimary,
+                            )
+                        }
+                    }
+                }
+            }
         }
         if (hotspot.url.isNotEmpty()) {
             item(key = "open-url") {
@@ -334,10 +461,44 @@ internal fun HotspotJoinPage(
                 } else {
                     listOf(
                         "1. 对方在「开热点」页点「开热点」。",
-                        "2. 本页点下方「去贴」，碰一下对方手机即可自动连入。",
+                        "2. 点上方「扫一扫」扫对方的「扫码连热点」二维码，或点下方「去贴」碰一下对方手机，即可自动连入并打开网页。",
                     )
                 },
             )
+        }
+    }
+
+    if (scanOpen) {
+        GlassDialog(
+            show = true,
+            onDismissRequest = { scanOpen = false },
+            backdrop = backdrop,
+            title = "扫一扫",
+            summary = "对准对方「扫码连热点」二维码，自动连上 Wi-Fi 并打开网页",
+        ) {
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.Black),
+            ) {
+                QrScannerPreview(
+                    onResult = { text ->
+                        scanOpen = false
+                        hotspotActions.onScanResult(text)
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            GlassDialogButton(
+                onClick = { scanOpen = false },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(text = "取消", style = MiuixTheme.textStyles.button)
+            }
         }
     }
 }
@@ -425,6 +586,7 @@ private fun HotspotStatusCard(
 private fun HotspotCredentialCard(
     ssid: String,
     passphrase: String,
+    securityLabel: String,
     url: String,
     peerTapped: Boolean,
     onCopy: (String) -> Unit,
@@ -443,7 +605,7 @@ private fun HotspotCredentialCard(
             ) {
                 QrTile(
                     label = "扫码连热点",
-                    content = wifiQrContent(ssid, passphrase),
+                    content = wifiQrContent(ssid, passphrase, securityLabel),
                     modifier = Modifier.weight(1f),
                 )
                 if (url.isNotEmpty()) {
@@ -462,7 +624,7 @@ private fun HotspotCredentialCard(
                 CredentialRow(label = "网页地址", value = url, onClick = { onCopy(url) })
             }
             Text(
-                text = if (peerTapped) "对方已取走配置，正在等待网页访问。" else "没装 App 的设备可扫码连热点后打开网页地址。",
+                text = if (peerTapped) "对方已取走配置，正在等待网页访问。" else "装了 NekoShare 可在「连热点」页点「扫一扫」；没装 App 的设备可扫码连热点后打开网页地址。",
                 style = MiuixTheme.textStyles.footnote1,
                 color = colors.onSurfaceSecondary,
             )

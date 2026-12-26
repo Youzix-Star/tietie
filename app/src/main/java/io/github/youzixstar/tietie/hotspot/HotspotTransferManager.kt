@@ -31,7 +31,10 @@ import io.github.youzixstar.tietie.webshare.WebTransferManager
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.URL
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Hosts a system local-only hotspot (no mobile data used) and pairs it with the
@@ -47,6 +50,11 @@ class HotspotTransferManager(
     private companion object {
         const val TAG = "HOTSPOT"
         const val JOIN_TIMEOUT_MS = 60_000L
+        const val PROBE_RETRY_MS = 1_500L
+        const val MAX_PROBE_ATTEMPTS = 12
+        // WebShareServer binds PREFERRED_PORT (8080) with up to 24 attempts.
+        const val HOTSPOT_PORT_START = 8080
+        const val HOTSPOT_PORT_COUNT = 24
     }
 
     private val appContext = context.applicationContext
@@ -499,6 +507,104 @@ class HotspotTransferManager(
         session?.close()
     }
 
+    /** Handles a QR scanned on the join page (Wi-Fi QR or web URL). */
+    fun joinFromQr(raw: String) {
+        when (val parsed = parseHotspotQr(raw)) {
+            is HotspotQrPayload.Wifi -> joinScannedWifi(parsed.credential)
+            is HotspotQrPayload.Url -> openScannedUrl(parsed.url)
+            is HotspotQrPayload.Invalid -> markTapFailed(parsed.reason)
+        }
+    }
+
+    private fun joinScannedWifi(cred: WifiQrCredential) {
+        if (cred.ssid.isEmpty()) {
+            markTapFailed("二维码里没有 Wi-Fi 名称")
+            return
+        }
+        Logs.i(TAG, "joinFromQr ssid='${cred.ssid}' security=${cred.security}")
+        stopJoinInternal()
+        val gen = ++joinGen
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            update {
+                it.copy(
+                    role = HotspotRole.JOIN,
+                    joining = false,
+                    connected = false,
+                    manualOnly = true,
+                    ssid = cred.ssid,
+                    passphrase = cred.passphrase,
+                    securityLabel = securityLabelOf(cred.security),
+                    url = "",
+                    pendingInvite = null,
+                    statusText = "已扫码识别热点，当前系统需手动在 Wi-Fi 设置里连接",
+                    statusTone = StatusTone.NEUTRAL,
+                )
+            }
+            openWifiSettings()
+            return
+        }
+        val cm = connectivityManager
+        if (cm == null) {
+            markTapFailed("网络服务不可用")
+            return
+        }
+        update {
+            it.copy(
+                role = HotspotRole.JOIN,
+                joining = true,
+                connected = false,
+                manualOnly = false,
+                ssid = cred.ssid,
+                passphrase = cred.passphrase,
+                securityLabel = securityLabelOf(cred.security),
+                url = "",
+                pendingInvite = null,
+                statusText = "已扫码识别热点，正在请求连接…",
+                statusTone = StatusTone.ACCENT,
+            )
+        }
+        try {
+            val session = JoinSession29(
+                gen = gen,
+                cm = cm,
+                ssid = cred.ssid,
+                passphrase = cred.passphrase,
+                security = cred.security,
+                hidden = cred.hidden,
+                port = 0,
+                hostIpHint = "",
+            )
+            joinSession = session
+            session.start()
+        } catch (e: SecurityException) {
+            Logs.w(TAG, "requestNetwork SecurityException", e)
+            markTapFailed("系统拒绝自动连接热点，请检查网络权限")
+        } catch (e: RuntimeException) {
+            Logs.e(TAG, "requestNetwork failed", e)
+            markTapFailed("发起热点连接失败，请重试")
+        }
+    }
+
+    private fun openScannedUrl(url: String) {
+        if (state.connected) {
+            update {
+                it.copy(
+                    url = url,
+                    statusText = "已识别网页地址，正在打开浏览器…",
+                    statusTone = StatusTone.ACCENT,
+                )
+            }
+        } else {
+            update {
+                it.copy(
+                    statusText = "已打开网页地址；若无法访问，请先扫「扫码连热点」二维码",
+                    statusTone = StatusTone.NEUTRAL,
+                )
+            }
+        }
+        openBrowser(url)
+    }
+
     /** Joins a hotspot received over NFC. Must be called on main thread. */
     fun join(invite: TransferEnvelope.Payload.HotspotInvite) {
         if (invite.ssid.isEmpty() || invite.port !in 1..65535) {
@@ -547,7 +653,16 @@ class HotspotTransferManager(
             )
         }
         try {
-            val session = JoinSession29(gen, cm, invite)
+            val session = JoinSession29(
+                gen = gen,
+                cm = cm,
+                ssid = invite.ssid,
+                passphrase = invite.passphrase,
+                security = invite.security,
+                hidden = false,
+                port = invite.port,
+                hostIpHint = invite.hostIpHint,
+            )
             joinSession = session
             session.start()
         } catch (e: SecurityException) {
@@ -613,27 +728,39 @@ class HotspotTransferManager(
     private inner class JoinSession29(
         private val gen: Int,
         private val cm: ConnectivityManager,
-        private val invite: TransferEnvelope.Payload.HotspotInvite,
+        private val ssid: String,
+        private val passphrase: String,
+        private val security: HotspotSecurity,
+        private val hidden: Boolean,
+        private val port: Int,
+        private val hostIpHint: String,
     ) {
         private var network: Network? = null
         @Volatile
         private var gatewayIp: String = ""
 
         @Volatile
-        private var probeStarted = false
+        private var probeRunning = false
+
+        private var probeAttempts = 0
 
         private val timeoutRunnable = Runnable {
             if (gen != joinGen || state.url.isNotEmpty()) return@Runnable
-            Logs.w(TAG, "join timeout gen=$gen ssid='${invite.ssid}'")
+            Logs.w(TAG, "join timeout gen=$gen ssid='$ssid'")
             stopJoinInternal()
             update { it.copy(joining = false, connected = false, statusText = "连接热点超时，请靠近后重试", statusTone = StatusTone.DANGER) }
+        }
+
+        private val probeRetryRunnable = Runnable {
+            if (gen != joinGen || state.url.isNotEmpty()) return@Runnable
+            scheduleProbeIfReady()
         }
 
         private val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(n: Network) {
                 if (gen != joinGen) return
                 network = n
-                Logs.i(TAG, "join onAvailable ssid='${invite.ssid}'")
+                Logs.i(TAG, "join onAvailable ssid='$ssid'")
                 update { it.copy(statusText = "热点已连上，正在查找网页服务…", statusTone = StatusTone.ACCENT) }
                 scheduleProbeIfReady()
             }
@@ -651,11 +778,12 @@ class HotspotTransferManager(
                 if (gen != joinGen || network !== n) return
                 network = null
                 mainHandler.removeCallbacks(timeoutRunnable)
+                mainHandler.removeCallbacks(probeRetryRunnable)
                 update {
                     it.copy(
                         joining = false,
                         connected = false,
-                        statusText = "已离开对方热点，点「去贴」可重新连接",
+                        statusText = "已离开对方热点，可点「去贴」或「扫一扫」重新连接",
                         statusTone = StatusTone.NEUTRAL,
                     )
                 }
@@ -664,6 +792,7 @@ class HotspotTransferManager(
             override fun onUnavailable() {
                 if (gen != joinGen) return
                 mainHandler.removeCallbacks(timeoutRunnable)
+                mainHandler.removeCallbacks(probeRetryRunnable)
                 update { it.copy(joining = false, connected = false, statusText = "未能连上热点，请靠近对方重试", statusTone = StatusTone.DANGER) }
             }
         }
@@ -671,11 +800,11 @@ class HotspotTransferManager(
         @RequiresApi(Build.VERSION_CODES.Q)
         fun start() {
             val builder = WifiNetworkSpecifier.Builder()
-                .setSsid(invite.ssid)
-                .setIsHiddenSsid(false)
-            when (invite.security) {
-                HotspotSecurity.WPA2 -> builder.setWpa2Passphrase(invite.passphrase)
-                HotspotSecurity.WPA3 -> builder.setWpa3Passphrase(invite.passphrase)
+                .setSsid(ssid)
+                .setIsHiddenSsid(hidden)
+            when (security) {
+                HotspotSecurity.WPA2 -> builder.setWpa2Passphrase(passphrase)
+                HotspotSecurity.WPA3 -> builder.setWpa3Passphrase(passphrase)
                 HotspotSecurity.OPEN -> Unit
             }
             val request = NetworkRequest.Builder()
@@ -688,6 +817,7 @@ class HotspotTransferManager(
 
         fun close() {
             mainHandler.removeCallbacks(timeoutRunnable)
+            mainHandler.removeCallbacks(probeRetryRunnable)
             try {
                 cm.unregisterNetworkCallback(callback)
             } catch (_: IllegalArgumentException) {
@@ -696,27 +826,22 @@ class HotspotTransferManager(
         }
 
         private fun scheduleProbeIfReady() {
-            if (probeStarted || state.url.isNotEmpty()) return
-            if (gatewayIp.isEmpty() && invite.hostIpHint.isEmpty()) {
+            if (probeRunning || state.url.isNotEmpty()) return
+            if (gatewayIp.isEmpty() && hostIpHint.isEmpty()) {
                 // Link properties may not have arrived yet; onLinkPropertiesChanged will retry.
                 return
             }
-            probeStarted = true
             val targetNetwork = network ?: return
-            ioExecutor.execute { probeCandidates(gen, targetNetwork) }
-        }
-
-        private fun probeCandidates(gen: Int, targetNetwork: Network) {
-            val candidates = LinkedHashSet<String>()
-            if (gatewayIp.isNotEmpty()) candidates.add(gatewayIp)
-            if (invite.hostIpHint.isNotEmpty()) candidates.add(invite.hostIpHint)
-            for (candidate in candidates) {
-                if (gen != joinGen) return
-                if (probeHttp(targetNetwork, candidate, invite.port)) {
-                    mainHandler.post {
-                        if (gen != joinGen) return@post
+            mainHandler.removeCallbacks(probeRetryRunnable)
+            probeRunning = true
+            ioExecutor.execute {
+                val url = findHotspotUrl(targetNetwork)
+                mainHandler.post {
+                    probeRunning = false
+                    if (gen != joinGen) return@post
+                    if (url != null) {
                         mainHandler.removeCallbacks(timeoutRunnable)
-                        val url = "http://$candidate:${invite.port}/"
+                        mainHandler.removeCallbacks(probeRetryRunnable)
                         Logs.i(TAG, "hotspot probe succeeded at $url")
                         update {
                             it.copy(
@@ -728,31 +853,91 @@ class HotspotTransferManager(
                             )
                         }
                         openBrowser(url)
-                    }
-                    return
-                }
-            }
-            mainHandler.post {
-                if (gen != joinGen) return@post
-                // Allow retrying probe once (e.g. DHCP finished later).
-                probeStarted = false
-                update {
-                    if (it.url.isEmpty()) {
-                        it.copy(statusText = "已连上热点但还没找到网页服务，可点下方按钮重试或稍等", statusTone = StatusTone.ACCENT)
-                    } else {
-                        it
+                    } else if (state.url.isEmpty()) {
+                        probeAttempts++
+                        if (probeAttempts <= MAX_PROBE_ATTEMPTS) {
+                            update {
+                                if (it.url.isEmpty()) {
+                                    it.copy(
+                                        statusText = "已连上热点，正在查找对方网页服务…",
+                                        statusTone = StatusTone.ACCENT,
+                                    )
+                                } else {
+                                    it
+                                }
+                            }
+                            mainHandler.postDelayed(probeRetryRunnable, PROBE_RETRY_MS)
+                        } else {
+                            update {
+                                if (it.url.isEmpty()) {
+                                    it.copy(
+                                        statusText = "已连上热点但还没找到网页服务，可点下方按钮重试或稍等",
+                                        statusTone = StatusTone.ACCENT,
+                                    )
+                                } else {
+                                    it
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        private fun probeHttp(targetNetwork: Network, host: String, port: Int): Boolean {
+        private fun findHotspotUrl(targetNetwork: Network): String? {
+            val hosts = LinkedHashSet<String>()
+            if (gatewayIp.isNotEmpty()) hosts.add(gatewayIp)
+            if (hostIpHint.isNotEmpty()) hosts.add(hostIpHint)
+            if (hosts.isEmpty()) return null
+            if (port > 0) {
+                for (host in hosts) {
+                    if (gen != joinGen) return null
+                    if (probeHttp(targetNetwork, host, port)) return "http://$host:$port/"
+                }
+                return null
+            }
+            // Port unknown (scanned Wi-Fi QR): host web server binds 8080..8103.
+            val ports = (HOTSPOT_PORT_START until HOTSPOT_PORT_START + HOTSPOT_PORT_COUNT).toList()
+            val found = AtomicReference<String?>(null)
+            val latch = CountDownLatch(hosts.size * ports.size)
+            for (host in hosts) {
+                for (p in ports) {
+                    ioExecutor.execute {
+                        try {
+                            if (found.get() == null &&
+                                probeHttp(
+                                    targetNetwork,
+                                    host,
+                                    p,
+                                    connectTimeoutMs = 450,
+                                    readTimeoutMs = 900,
+                                )
+                            ) {
+                                found.compareAndSet(null, "http://$host:$p/")
+                            }
+                        } finally {
+                            latch.countDown()
+                        }
+                    }
+                }
+            }
+            latch.await(5, TimeUnit.SECONDS)
+            return found.get()
+        }
+
+        private fun probeHttp(
+            targetNetwork: Network,
+            host: String,
+            port: Int,
+            connectTimeoutMs: Int = 2000,
+            readTimeoutMs: Int = 2500,
+        ): Boolean {
             val url = "http://$host:$port/api/state"
             var conn: HttpURLConnection? = null
             return try {
                 conn = targetNetwork.openConnection(URL(url)) as HttpURLConnection
-                conn.connectTimeout = 2000
-                conn.readTimeout = 2500
+                conn.connectTimeout = connectTimeoutMs
+                conn.readTimeout = readTimeoutMs
                 conn.useCaches = false
                 conn.setRequestProperty("Connection", "close")
                 val code = conn.responseCode
@@ -788,6 +973,7 @@ class HotspotTransferManager(
             if (existing.isNotEmpty()) {
                 openBrowser(existing)
             } else {
+                probeAttempts = 0
                 scheduleProbeIfReady()
             }
         }

@@ -54,8 +54,12 @@ internal fun encodeQrMatrix(content: String, margin: Int = 2): QrMatrix? {
 }
 
 /** Builds a standard `WIFI:` QR payload so the system camera can join the hotspot. */
-internal fun wifiQrContent(ssid: String, passphrase: String): String {
-    val type = if (passphrase.isEmpty()) "nopass" else "WPA"
+internal fun wifiQrContent(ssid: String, passphrase: String, securityLabel: String = ""): String {
+    val type = when {
+        passphrase.isEmpty() -> "nopass"
+        securityLabel.contains("WPA3", ignoreCase = true) -> "SAE"
+        else -> "WPA"
+    }
     val payload = buildString {
         append("WIFI:T:").append(type).append(';')
         append("S:").append(escapeWifiField(ssid)).append(';')

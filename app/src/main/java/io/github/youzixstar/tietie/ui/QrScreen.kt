@@ -1,6 +1,7 @@
 package io.github.youzixstar.tietie.ui
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -487,8 +488,55 @@ private fun QrCameraPreview(
     onDecoderStats: (captureFps: Int, decodeFps: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    CameraQrPreview(
+        onDecoded = { bytes, _, _, _ -> onBytes(bytes) },
+        onStats = onDecoderStats,
+        modifier = modifier,
+    )
+}
+
+/** One-shot QR scanner for scanning Wi-Fi / URL payloads (e.g. hotspot join). */
+@Composable
+internal fun QrScannerPreview(
+    onResult: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
-    val lifecycleOwner = context as? LifecycleOwner
+    val handled = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
+    CameraQrPreview(
+        onDecoded = { bytes, _, _, _ ->
+            if (bytes.isNotEmpty()) {
+                val text = String(bytes, Charsets.UTF_8)
+                if (text.isNotEmpty() && handled.compareAndSet(false, true)) {
+                    mainExecutor.execute { onResult(text) }
+                }
+            }
+        },
+        onStats = null,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun CameraQrPreview(
+    onDecoded: (bytes: ByteArray, corners: FloatArray, frameWidth: Int, frameHeight: Int) -> Unit,
+    onStats: ((captureFps: Int, decodeFps: Int) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = remember(context) {
+        var ctx: Context? = context
+        var owner: LifecycleOwner? = null
+        while (ctx != null) {
+            if (ctx is LifecycleOwner) {
+                owner = ctx
+                break
+            }
+            ctx = (ctx as? ContextWrapper)?.baseContext
+        }
+        owner
+    }
     val accent = MiuixTheme.colorScheme.primary
     val previewView = remember {
         PreviewView(context).apply {
@@ -526,9 +574,9 @@ private fun QrCameraPreview(
         val analyzer = QrFrameAnalyzer(
             onDecoded = { bytes, corners, frameWidth, frameHeight ->
                 overlayView.post { overlayView.setLock(corners, frameWidth, frameHeight) }
-                onBytes(bytes)
+                onDecoded(bytes, corners, frameWidth, frameHeight)
             },
-            onStats = onDecoderStats,
+            onStats = onStats ?: { _, _ -> },
         )
         val future = ProcessCameraProvider.getInstance(context)
         val listener = Runnable {

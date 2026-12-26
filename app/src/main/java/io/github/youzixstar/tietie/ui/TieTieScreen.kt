@@ -1491,6 +1491,7 @@ private fun TieTieMainScreen(
                             listState = hotspotJoinListState,
                             scrollBehavior = scrollBehavior,
                             innerPadding = innerPadding,
+                            backdrop = contentBackdrop,
                             hotspotActions = hotspotActions,
                         )
                     }
