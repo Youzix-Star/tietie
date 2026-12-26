@@ -11,14 +11,13 @@ NekoShare（原名 TieTie / 贴贴）是一款 Android 离线传输工具箱，�
 - **硬件全可选**：缺少 NFC、麦克风、相机或蓝牙只影响对应模式，不影响安装和其他功能。
 - **开源**：GPL-3.0，源码位于 [Youzix-Star/tietie](https://github.com/Youzix-Star/tietie)。
 
-## 八种传输模式
+## 七种传输模式
 
 | 模式 | 入口 | 信道 | 适合传什么 | 对方需要 |
 | --- | --- | --- | --- | --- |
 | [NFC 贴贴](/guide/nfc) | 底栏「NFC」 | NFC（HCE / ISO-DEP） | 文字、分片文件 | NekoShare |
 | [网页互传](/guide/web) | 底栏「网页」 | 本地 HTTP + 浏览器 | 同 Wi-Fi 文件与文字 | 仅需浏览器 |
 | [LocalSend](/guide/lan) | 底栏「LocalSend」 | LocalSend v2.2 | 同 Wi-Fi 大文件 | NekoShare 或 LocalSend |
-| [Wi-Fi Direct](/guide/p2p) | 「更多」页 | Wi-Fi Direct 直连 | 无路由器时的大文件 | NekoShare |
 | [声波传输](/guide/audio) | 「更多」页 | 4-FSK 声波 | 短文字、小文件 | NekoShare |
 | [动态二维码](/guide/qr) | 「更多」页 | 屏幕 → 相机 | 文字、中小文件 | NekoShare 或兼容接收端 |
 | [互传联盟（实验性）](/guide/mta) | 「更多」页 | BLE + Wi-Fi Direct + TLS | 与系统「互传」互通 | 支持 MTA 的系统互传（实验性） |

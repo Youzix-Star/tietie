@@ -43,7 +43,6 @@ import io.github.youzixstar.tietie.hotspot.HotspotTransferManager
 import io.github.youzixstar.tietie.light.LightTransferManager
 import io.github.youzixstar.tietie.lansend.LanTransferManager
 import io.github.youzixstar.tietie.mutualshare.MtaTransferManager
-import io.github.youzixstar.tietie.p2p.P2pTransferManager
 import io.github.youzixstar.tietie.webshare.WebTransferManager
 import io.github.youzixstar.tietie.ui.HotspotActions
 import io.github.youzixstar.tietie.ui.WebActions
@@ -145,11 +144,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var mtaActions: LanActions
     private var pendingMtaStart = false
 
-    private lateinit var p2pManager: P2pTransferManager
-    private lateinit var p2pActions: LanActions
-    private var pendingP2pStart = false
-    private var p2pTabActive = false
-
     private lateinit var webManager: WebTransferManager
     private lateinit var webActions: WebActions
 
@@ -224,77 +218,6 @@ class MainActivity : ComponentActivity() {
             pendingMtaStart = true
             Logs.i(TAG, "requesting MTA permissions for toggle role=${mta.role}")
             mtaPermissionLauncher.launch(requiredMtaPermissions())
-        }
-    }
-
-    private val p2pPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-            val allGranted = grants.isNotEmpty() && grants.values.all { it }
-            if (allGranted) {
-                Logs.i(TAG, "P2P permissions granted tabActive=$p2pTabActive")
-                if (p2pTabActive) {
-                    p2pManager.setTabActive(true)
-                    if (pendingP2pStart) {
-                        pendingP2pStart = false
-                        p2pManager.toggle()
-                    }
-                } else {
-                    pendingP2pStart = false
-                }
-            } else {
-                pendingP2pStart = false
-                Logs.i(TAG, "P2P permissions denied: $grants")
-                if (p2pTabActive) p2pManager.permissionDenied()
-            }
-        }
-
-    private fun requiredP2pPermissions(): Array<String> {
-        val list = ArrayList<String>()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            list += Manifest.permission.NEARBY_WIFI_DEVICES
-        } else {
-            list += Manifest.permission.ACCESS_FINE_LOCATION
-            list += Manifest.permission.ACCESS_COARSE_LOCATION
-        }
-        if (Build.VERSION.SDK_INT >= 37) {
-            list += Manifest.permission.ACCESS_LOCAL_NETWORK
-        }
-        return list.toTypedArray()
-    }
-
-    private fun hasP2pPermissions(): Boolean = requiredP2pPermissions().all { permission ->
-        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
-    }
-
-    private fun onP2pTabActive(active: Boolean) {
-        p2pTabActive = active
-        if (!active) {
-            p2pManager.setTabActive(false)
-            return
-        }
-        if (hasP2pPermissions()) {
-            p2pManager.setTabActive(true)
-        } else {
-            Logs.i(TAG, "requesting P2P permissions on tab open")
-            p2pPermissionLauncher.launch(requiredP2pPermissions())
-        }
-    }
-
-    private fun onP2pToggle() {
-        val p2p = uiState.p2p
-        if (p2p.running) {
-            Logs.i(TAG, "user action: stop p2p role=${p2p.role}")
-            p2pManager.toggle()
-            return
-        }
-        if (hasP2pPermissions()) {
-            Logs.i(TAG, "user action: start p2p role=${p2p.role}")
-            p2pManager.setTabActive(true)
-            p2pManager.toggle()
-        } else {
-            pendingP2pStart = true
-            Logs.i(TAG, "requesting P2P permissions for toggle role=${p2p.role}")
-            p2pPermissionLauncher.launch(requiredP2pPermissions())
         }
     }
 
@@ -444,19 +367,19 @@ class MainActivity : ComponentActivity() {
         audioManager = AudioTransferManager(this, store) { audioState ->
             postUi {
                 uiState = uiState.copy(audio = audioState)
-                keepScreenOn(audioState.running || uiState.web.running || uiState.qr.running || uiState.lan.running || uiState.mta.running || uiState.p2p.running || uiState.light.running || readerActive)
+                keepScreenOn(audioState.running || uiState.web.running || uiState.qr.running || uiState.lan.running || uiState.mta.running || uiState.light.running || readerActive)
             }
         }
         lightManager = LightTransferManager(this, store) { lightState ->
             postUi {
                 uiState = uiState.copy(light = lightState)
-                keepScreenOn(lightState.running || uiState.audio.running || uiState.web.running || uiState.qr.running || uiState.lan.running || uiState.mta.running || uiState.p2p.running || readerActive)
+                keepScreenOn(lightState.running || uiState.audio.running || uiState.web.running || uiState.qr.running || uiState.lan.running || uiState.mta.running || readerActive)
             }
         }
         qrManager = QrTransferManager(this, store) { qrState ->
             postUi {
                 uiState = uiState.copy(qr = qrState)
-                keepScreenOn(qrState.running || uiState.audio.running || uiState.web.running || uiState.lan.running || uiState.mta.running || uiState.p2p.running || uiState.light.running || readerActive)
+                keepScreenOn(qrState.running || uiState.audio.running || uiState.web.running || uiState.lan.running || uiState.mta.running || uiState.light.running || readerActive)
             }
         }
         qrActions = QrActions(
@@ -474,7 +397,7 @@ class MainActivity : ComponentActivity() {
         lanManager = LanTransferManager(this, store) { lanState ->
             postUi {
                 uiState = uiState.copy(lan = lanState)
-                keepScreenOn(lanState.running || uiState.audio.running || uiState.web.running || uiState.qr.running || uiState.mta.running || uiState.p2p.running || uiState.light.running || readerActive)
+                keepScreenOn(lanState.running || uiState.audio.running || uiState.web.running || uiState.qr.running || uiState.mta.running || uiState.light.running || readerActive)
             }
         }
         lanActions = LanActions(
@@ -496,7 +419,7 @@ class MainActivity : ComponentActivity() {
                 uiState = uiState.copy(mta = mtaState)
                 keepScreenOn(
                     mtaState.running || uiState.audio.running || uiState.web.running ||
-                        uiState.qr.running || uiState.lan.running || uiState.p2p.running || readerActive,
+                        uiState.qr.running || uiState.lan.running || readerActive,
                 )
             }
         }
@@ -509,30 +432,12 @@ class MainActivity : ComponentActivity() {
             onPinSubmit = { },
             onPinDismiss = { },
         )
-        p2pManager = P2pTransferManager(this, store) { p2pState ->
-            postUi {
-                uiState = uiState.copy(p2p = p2pState)
-                keepScreenOn(
-                    p2pState.running || uiState.audio.running || uiState.qr.running ||
-                        uiState.web.running || uiState.lan.running || uiState.mta.running || readerActive,
-                )
-            }
-        }
-        p2pActions = LanActions(
-            onRoleChange = { role -> p2pManager.setRole(role) },
-            onToggle = { onP2pToggle() },
-            onSelectDevice = { id -> p2pManager.selectDevice(id) },
-            onRefresh = { p2pManager.refresh() },
-            onTabActive = { active -> onP2pTabActive(active) },
-            onPinSubmit = { },
-            onPinDismiss = { },
-        )
         webManager = WebTransferManager(this, store) { webState ->
             postUi {
                 uiState = uiState.copy(web = webState)
                 keepScreenOn(
                     webState.running || uiState.audio.running || uiState.qr.running ||
-                        uiState.lan.running || uiState.mta.running || uiState.p2p.running || readerActive,
+                        uiState.lan.running || uiState.mta.running || readerActive,
                 )
             }
         }
@@ -546,7 +451,7 @@ class MainActivity : ComponentActivity() {
                 uiState = uiState.copy(hotspot = hotspotState)
                 keepScreenOn(
                     hotspotState.active || webStateRunning() || uiState.audio.running ||
-                        uiState.qr.running || uiState.lan.running || uiState.p2p.running || readerActive,
+                        uiState.qr.running || uiState.lan.running || readerActive,
                 )
             }
         }
@@ -636,7 +541,6 @@ class MainActivity : ComponentActivity() {
                 qrActions = qrActions,
                 lanActions = lanActions,
                 mtaActions = mtaActions,
-                p2pActions = p2pActions,
                 hotspotActions = hotspotActions,
             )
             }
@@ -668,7 +572,6 @@ class MainActivity : ComponentActivity() {
         }
         lanManager.onResume()
         mtaManager.onResume()
-        p2pManager.onResume()
         webManager.onResume()
         hotspotManager.onResume()
         updateRuntime()
@@ -692,7 +595,6 @@ class MainActivity : ComponentActivity() {
         qrManager.stop()
         lanManager.onPause()
         mtaManager.onPause()
-        p2pManager.onPause()
         webManager.onPause()
         hotspotManager.onPause()
         keepScreenOn(false)
@@ -706,7 +608,6 @@ class MainActivity : ComponentActivity() {
         qrManager.stop()
         lanManager.stop()
         mtaManager.stop()
-        p2pManager.stop()
         hotspotManager.stop()
         webManager.stop()
         store.setTransferListener(null)

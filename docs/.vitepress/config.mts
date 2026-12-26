@@ -46,7 +46,6 @@ export default defineConfig({
             { text: '网页互传（HTTP Server）', link: '/guide/web' },
             { text: '动态二维码', link: '/guide/qr' },
             { text: 'LocalSend', link: '/guide/lan' },
-            { text: 'Wi-Fi Direct', link: '/guide/p2p' },
             { text: '互传联盟（实验性）', link: '/guide/mta' },
             { text: '光通信（实验性）', link: '/guide/light' },
           ],

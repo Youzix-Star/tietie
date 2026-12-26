@@ -108,14 +108,6 @@ internal val MtaPageLabels = LanPageLabels(
     localHint = "对方在系统「互传」中选择本机即可发送；首次连接可能需确认热点",
 )
 
-internal val P2pPageLabels = LanPageLabels(
-    statusTitle = "Wi-Fi Direct",
-    emptySearching = "正在搜索附近设备…（请让对方停留在「接收」页）",
-    emptyHint = "未发现设备：请让对方切到「接收」并点底部「接收」，本机保持在此页等待 10 秒左右",
-    localTitle = "本机设备名",
-    localHint = "点底部「接收」建立直连热点并保持在本页，对方在「发送」页选择本机即可；双方不要同时点「接收」。",
-)
-
 @Composable
 internal fun LanSendPage(
     state: TieTieUiState,
@@ -493,7 +485,7 @@ private fun LanDevicesCard(
                                 )
                                 val detail = listOf(
                                     device.model,
-                                    if (device.ip.isNotBlank() && device.port > 0) "${device.ip}:${device.port}" else "",
+                                    if (device.ip.isNotBlank()) "${device.ip}:${device.port}" else "",
                                     if (device.download) "可下载" else "",
                                 )
                                     .filter { it.isNotBlank() }
